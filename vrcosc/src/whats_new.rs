@@ -12,16 +12,25 @@ pub struct Notes {
 }
 
 /// Newest first. Every release needs an entry, in words that make sense to someone who only uses the app.
-const NOTES: &[Notes] = &[Notes {
-    version: Version::new(0, 4, 0),
-    changes: &[
-        "Messages are now made of lines. Type your text and press + to add live info, emoji or more text.",
-        "Click a piece of live info to change it, such as its time zone or city.",
-        "Hide a line when there's nothing to show, or on a condition such as the CPU use being below 50.",
-        "The new Extensions window turns each kind of live info on and off. You can also add extensions made by others.",
-        "Choose whether songs come from Spotify, YTMDesktop or whichever is playing, and pick your own symbols for the progress bar.",
-    ],
-}];
+const NOTES: &[Notes] = &[
+    Notes {
+        version: Version::new(0, 4, 1),
+        changes: &[
+            "New live info: whether your VR headset is charging. Find it under Headset.",
+            "After an update, this window shows what's new. You can open it again under Settings, Updates.",
+        ],
+    },
+    Notes {
+        version: Version::new(0, 4, 0),
+        changes: &[
+            "Messages are now made of lines. Type your text and press + to add live info, emoji or more text.",
+            "Click a piece of live info to change it, such as its time zone or city.",
+            "Hide a line when there's nothing to show, or on a condition such as the CPU use being below 50.",
+            "The new Extensions window turns each kind of live info on and off. You can also add extensions made by others.",
+            "Choose whether songs come from Spotify, YTMDesktop or whichever is playing, and pick your own symbols for the progress bar.",
+        ],
+    },
+];
 
 /// What to show on start: the versions since the last one that ran, or nothing.
 pub fn after_update(settings: &Settings) -> &'static [Notes] {
