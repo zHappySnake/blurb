@@ -215,7 +215,7 @@ impl App {
                 &Page::Extension(source) => {
                     ui.label(egui::RichText::new(source.label()).font(theme::medium(17.0)).color(theme::source(source)));
                     ui.add_space(4.0);
-                    ui.push_id(source.label(), |ui| palette::setup(ui, source, &mut s.settings));
+                    ui.push_id(source.label(), |ui| palette::setup(ui, source, &mut s.settings, &mut self.palette));
                     ui.add_space(10.0);
                     if ui.link("What it can show").clicked() {
                         next = Some(source);
@@ -601,7 +601,7 @@ impl eframe::App for App {
         self.deleted_note(&ctx, &mut s.project);
         self.show_dialog(&ctx, s);
         // After everything that changes the settings.
-        music::configure(s.settings.music_player);
+        music::configure(s.settings.music_player, &s.settings.music_symbols);
         extensions::configure(&s.settings);
 
         // Without the empty space at the bottom.

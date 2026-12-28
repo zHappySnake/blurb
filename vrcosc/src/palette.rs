@@ -3,7 +3,7 @@
 
 use crate::emoji::EmojiPicker;
 use crate::model::Settings;
-use crate::music::Player;
+use crate::music::{Player, Symbols};
 use crate::template::{self, Source, VarInfo};
 use crate::{api, dialog, extension_menu, extensions, headset, heart, music, slimevr, theme, weather, ytmdesktop};
 use eframe::egui::{
@@ -12,6 +12,9 @@ use eframe::egui::{
 };
 
 const SPOTIFY_GUIDE: &str = "https://github.com/zHappySnake/vrcosctextthingymabob#show-your-spotify-song";
+
+/// Longest text for one symbol. Some emoji are ten characters.
+const SYMBOL_MAX: usize = 12;
 
 const ROW_H: f32 = 27.0;
 
@@ -206,7 +209,7 @@ pub fn state(ui: &mut egui::Ui, source: Source) -> bool {
 }
 
 /// A source's page in Settings.
-pub fn setup(ui: &mut egui::Ui, source: Source, settings: &mut Settings) {
+pub fn setup(ui: &mut egui::Ui, source: Source, settings: &mut Settings, palette: &mut Palette) {
     match source {
         Source::Weather => {
             ui.horizontal(|ui| {
@@ -218,7 +221,7 @@ pub fn setup(ui: &mut egui::Ui, source: Source, settings: &mut Settings) {
             });
         }
         // Says how each player is doing by itself.
-        Source::Music => return music_setup(ui, settings),
+        Source::Music => return music_setup(ui, settings, palette),
         Source::Custom(id) => extension_menu::fields(ui, id, settings),
         _ => {}
     }
@@ -237,8 +240,8 @@ fn status_line(ui: &mut egui::Ui, source: Source) {
     }
 }
 
-/// Which player the song comes from, and connecting to it.
-fn music_setup(ui: &mut egui::Ui, settings: &mut Settings) {
+/// Which player the song comes from, connecting to it, and what the progress bar looks like.
+fn music_setup(ui: &mut egui::Ui, settings: &mut Settings, palette: &mut Palette) {
     let choice = &mut settings.music_player;
     dialog::heading(ui, "Where your song comes from");
     ui.radio_value(choice, Player::Any, "Whichever is playing");
@@ -270,6 +273,65 @@ fn music_setup(ui: &mut egui::Ui, settings: &mut Settings) {
             let (text, color) = playing(&song);
             theme::paragraph(ui, RichText::new(text).color(color));
         }
+    }
+
+    ui.add_space(10.0);
+    dialog::heading(ui, "Symbols");
+    symbols(ui, &mut settings.music_symbols, palette);
+}
+
+/// Played, position and left.
+const BARS: [[&str; 3]; 6] =
+    [["━", "●", "─"], ["▰", "", "▱"], ["█", "", "░"], ["🟩", "", "⬜"], ["❤️", "", "🤍"], ["➖", "🎵", "➖"]];
+
+fn symbols(ui: &mut egui::Ui, symbols: &mut Symbols, palette: &mut Palette) {
+    egui::Frame::new().fill(theme::BUBBLE).corner_radius(12.0).inner_margin(egui::Margin::symmetric(16, 9)).show(ui, |ui| {
+        ui.label(RichText::new(format!("{} {}", symbols.playing, symbols.bar(2, 5, 10)).trim()).size(15.0));
+    });
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        for [played, position, left] in BARS {
+            let now = [&symbols.played, &symbols.position, &symbols.left] == [played, position, left];
+            let style = Symbols { played: played.into(), position: position.into(), left: left.into(), ..symbols.clone() };
+            if ui.selectable_label(now, style.bar(2, 5, 5)).clicked() {
+                *symbols = style;
+            }
+        }
+    });
+    ui.add_space(4.0);
+    let usual = Symbols::default();
+    egui::Grid::new("symbols").num_columns(2).spacing([14.0, 6.0]).show(ui, |ui| {
+        for (label, hint, symbol) in [
+            ("Playing", "Nothing", &mut symbols.playing),
+            ("Paused", "Nothing", &mut symbols.paused),
+            ("Bar, played", usual.played.as_str(), &mut symbols.played),
+            ("Bar, position", "Nothing", &mut symbols.position),
+            ("Bar, left", usual.left.as_str(), &mut symbols.left),
+        ] {
+            ui.label(label);
+            ui.horizontal(|ui| {
+                ui.add(TextEdit::singleline(symbol).hint_text(hint).char_limit(SYMBOL_MAX).desired_width(110.0));
+                let button = ui.push_id(label, |ui| ui.button("Emoji")).inner;
+                let popup = theme::menu(egui::Popup::from_toggle_button_response(&button)).width(360.0);
+                let picked = popup.show(|ui| {
+                    ui.set_width(360.0);
+                    ui.set_height(240.0);
+                    let picked = palette.emoji(ui);
+                    if picked.is_some() {
+                        ui.close();
+                    }
+                    picked
+                });
+                if let Some(emoji) = picked.and_then(|r| r.inner) {
+                    *symbol = emoji;
+                }
+            });
+            ui.end_row();
+        }
+    });
+    theme::paragraph(ui, RichText::new("Emoji are wider, and some count as several characters.").small().color(theme::MUTED));
+    if *symbols != usual && ui.button("Use the usual symbols").clicked() {
+        *symbols = usual;
     }
 }
 

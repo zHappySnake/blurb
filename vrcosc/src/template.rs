@@ -138,8 +138,8 @@ pub const VARIABLES: &[VarInfo] = &[
     VarInfo { name: "SongLength", label: "Song length", source: Source::Music, description: "Song length (3:45)" },
     VarInfo { name: "SongRemaining", label: "Time left in the song", source: Source::Music, description: "Time left (2:22)" },
     VarInfo { name: "SongProgress", label: "Song progress in %", source: Source::Music, description: "Progress in % (37)" },
-    VarInfo { name: "SongBar", label: "Song progress bar", source: Source::Music, description: "Progress bar (━━━●──────)" },
-    VarInfo { name: "SongStatus", label: "Play or pause symbol", source: Source::Music, description: "▶ when playing, ⏸ when paused" },
+    VarInfo { name: "SongBar", label: "Song progress bar", source: Source::Music, description: "Progress bar (━━━●──────). Its symbols are in the Music settings" },
+    VarInfo { name: "SongStatus", label: "Play or pause symbol", source: Source::Music, description: "▶ when playing, ⏸ when paused, or your own from the Music settings" },
 ];
 
 pub fn built_in(name: &str) -> Option<&'static VarInfo> {
@@ -206,7 +206,7 @@ fn lookup(expr: &str) -> Option<String> {
                 None => 10,
                 Some(a) => a.parse::<usize>().ok().filter(|w| (2..=40).contains(w))?,
             };
-            Some(music::song().and_then(|s| Some(progress_bar(s.position_ms()?, s.update.duration_ms?, width))).unwrap_or_default())
+            Some(music::song().and_then(|s| Some(music::symbols().bar(s.position_ms()?, s.update.duration_ms?, width))).unwrap_or_default())
         }
         "Weather" | "WeatherIcon" | "Condition" | "Temp" | "FeelsLike" | "TempHigh" | "TempLow" | "Humidity"
         | "Wind" | "Sunrise" | "Sunset" | "WeatherPlace" => Some(weather_var(name, arg)),
@@ -373,7 +373,7 @@ fn song_var(name: &str) -> Option<String> {
         "SongLength" => opt(u.duration_ms.map(fmt_ms)),
         "SongRemaining" => opt(pos.zip(u.duration_ms).map(|(p, d)| fmt_ms(d.saturating_sub(p)))),
         "SongProgress" => opt(pos.zip(u.duration_ms).map(|(p, d)| percent(p, d))),
-        _ => (if u.playing { "▶" } else { "⏸" }).into(),
+        _ => music::symbols().status(u.playing).to_owned(),
     })
 }
 
@@ -410,12 +410,6 @@ fn fmt_ms(ms: u64) -> String {
     } else {
         format!("{}:{:02}", secs / 60, secs % 60)
     }
-}
-
-fn progress_bar(pos: u64, dur: u64, width: usize) -> String {
-    let filled = if dur == 0 { 0 } else { ((pos as f64 / dur as f64) * (width - 1) as f64).round() as usize };
-    let filled = filled.min(width - 1);
-    format!("{}●{}", "━".repeat(filled), "─".repeat(width - 1 - filled))
 }
 
 fn non_empty(s: &str) -> String {
@@ -693,9 +687,6 @@ mod tests {
         let _guard = api::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(fmt_ms(83_000), "1:23");
         assert_eq!(fmt_ms(3_723_000), "1:02:03");
-        assert_eq!(progress_bar(0, 100, 5), "●────");
-        assert_eq!(progress_bar(50, 100, 5), "━━●──");
-        assert_eq!(progress_bar(100, 100, 5), "━━━━●");
         // No song in tests: song variables are empty, unknown widths stay as written.
         assert_eq!(render("[{{CurrentSong}}]"), "[]");
         assert_eq!(render("{{SongBar|x}}"), "{{SongBar|x}}");
