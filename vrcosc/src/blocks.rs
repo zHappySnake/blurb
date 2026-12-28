@@ -3,7 +3,7 @@
 //! What's saved and sent keeps the `{{Variable}}` and `[[optional]]` form of [`crate::template`]. A section with one
 //! variable becomes one block together with the text around it; a section with more gets a handle at each end.
 
-use crate::condition::Condition;
+use crate::condition::{Condition, Test};
 use crate::template;
 use std::sync::Mutex;
 
@@ -244,6 +244,22 @@ pub fn group(display: &[char], at: usize) -> Option<(usize, usize)> {
     (close >= at).then_some((open, close))
 }
 
+/// Put handles around the characters from `start` to `end`, for a part that hides. `None` if there's nothing in it, or
+/// it would be in or around another such part.
+pub fn wrap(display: &str, start: usize, end: usize) -> Option<String> {
+    let mut chars: Vec<char> = display.chars().collect();
+    let inside = chars.get(start..end).filter(|c| !c.is_empty())?;
+    if inside.iter().any(|&c| is_open(c) || c == CLOSE) || group(&chars, start).is_some() {
+        return None;
+    }
+    // Text alone needs a condition. The user fills in which.
+    let has_block = inside.iter().any(|&c| Block::of(c).is_some());
+    let open = open_with((!has_block).then(|| Condition::new("Time", Test::Above)))?;
+    chars.insert(end, CLOSE);
+    chars.insert(start, open);
+    Some(chars.into_iter().collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,6 +300,16 @@ mod tests {
         assert_eq!(round_trip("[[hide if Song is empty: hi]]"), 4);
         let display = to_display("[[hide if Song is empty: hi]]");
         assert_eq!(from_display(&display.replace(CLOSE, "")), "hi");
+    }
+
+    #[test]
+    fn wraps_a_part() {
+        let wrapped = |text: &str, start, end| wrap(&to_display(text), start, end).map(|d| from_display(&d));
+        assert_eq!(wrapped("a {{Song}} b", 2, 5).as_deref(), Some("a [[{{Song}} b]]"));
+        assert_eq!(wrapped("a b", 2, 3).as_deref(), Some("a [[hide if Time above \"\": b]]"));
+        assert_eq!(wrapped("a b", 1, 1), None);
+        assert_eq!(wrapped("[[{{Song}} {{Artist}}]] b", 1, 2), None);
+        assert_eq!(wrapped("[[{{Song}} {{Artist}}]] b", 3, 7), None);
     }
 
     #[test]

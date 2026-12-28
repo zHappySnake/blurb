@@ -126,7 +126,7 @@ Click a block and open **Advanced** to choose when it hides, along with the text
 - **While there's nothing to show**: for example, no song is playing.
 - **If…**: when some live info is above, below or the same as something, contains it, or has something to show or not. For example, hide the CPU use if it's below 50, or a message if the time is after 22:00. It hides while there's nothing to show too.
 
-A part with several blocks that hides together has a handle at each end. Click one to change when it hides, or to always show it. **Hide this line when empty** does it for you when something has no data. In the timeline, **Options → Hide selected text when empty** does it for the selected text.
+To hide any other part of a message, select it and click **Hide selected…**. In the timeline that's under **Options**. The part gets a handle at each end; click one to change when it hides, or to always show it. **Hide this line when empty** does it for you when something has no data.
 
 This is saved with `[[` and `]]` around the part, which you can also type or paste. `[[❤️ {{Heartbeat}} bpm]]` shows `❤️ 72 bpm`, or nothing at all without a heart rate. A condition comes first: `[[hide if CPU below "50": CPU {{CPU}}%]]`. Instead of `below` there's `above`, `is`, `is not`, `contains` and `lacks`, and without a value `is empty:` and `is filled:`.
 

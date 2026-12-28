@@ -2,7 +2,7 @@
 //! and how the result reads in VRChat.
 
 use crate::blocks::{self, Block, Hide};
-use crate::emoji::{insert_at_cursor, wrap_selection};
+use crate::emoji::insert_at_cursor;
 use crate::model::{MAX_CHARS, MAX_LINES, MIN_CLIP, Project, Settings};
 use crate::palette::Palette;
 use crate::template::{self, Source, Token, VarInfo};
@@ -14,12 +14,16 @@ use eframe::egui::{
     text::{CCursor, CCursorRange, LayoutJob, TextFormat},
 };
 
+use std::ops::Range;
 use std::sync::Arc;
 
 const SUGGESTIONS: usize = 7;
 
 #[derive(Default)]
 pub struct Editor {
+    /// The message with a selection and what it is, in characters. Kept when a button takes the focus, which clears the
+    /// text box's own.
+    selected: Option<(u64, Range<usize>)>,
     /// Give the text box keyboard focus on the next frame.
     pub focus: bool,
     highlighted: usize,
@@ -30,8 +34,8 @@ pub struct Editor {
 pub enum Action {
     Delete,
     Duplicate,
-    /// Hide the selected text while a variable in it has no data.
-    Optional,
+    /// Choose when the selected text hides.
+    HideSelected,
     LiveInfo,
     /// Change the block at this place in the text as it's edited, in characters.
     Block(usize),
@@ -40,7 +44,7 @@ pub enum Action {
 }
 
 /// Everything you can do to a message besides writing it. Also the right-click menu on the timeline.
-pub fn options(ui: &mut egui::Ui, project: &mut Project, id: u64) -> Option<Action> {
+pub fn options(ui: &mut egui::Ui, project: &mut Project, id: u64, can_hide: bool) -> Option<Action> {
     let (lo, hi) = project.neighbour_bounds(id);
     let clip = project.get_mut(id)?;
     ui.horizontal(|ui| {
@@ -53,8 +57,8 @@ pub fn options(ui: &mut egui::Ui, project: &mut Project, id: u64) -> Option<Acti
     });
     ui.separator();
     let mut action = None;
-    if theme::menu_item(ui, true, "Hide selected text when empty", "") {
-        action = Some(Action::Optional);
+    if theme::menu_item(ui, can_hide, "Hide selected text\u{2026}", "") {
+        action = Some(Action::HideSelected);
     }
     if theme::menu_item(ui, true, "Duplicate", "Ctrl+D") {
         action = Some(Action::Duplicate);
@@ -272,14 +276,23 @@ impl Editor {
         }
     }
 
-    /// Hide the selected part of a clip's text while a variable in it has no data.
-    pub fn make_optional(&mut self, ctx: &egui::Context, project: &mut Project, clip: u64) {
-        if let Some(c) = project.get_mut(clip) {
-            let mut display = blocks::to_display(&c.text);
-            wrap_selection(ctx, text_id(clip), &mut display, &blocks::OPEN.to_string(), &blocks::CLOSE.to_string());
-            save(ctx, text_id(clip), &mut display, &mut c.text);
-            self.focus = true;
-        }
+    fn hidden(&self, project: &Project, clip: u64) -> Option<(usize, String)> {
+        let (_, range) = self.selected.as_ref().filter(|s| s.0 == clip)?;
+        let display = blocks::to_display(&project.get(clip)?.text);
+        Some((range.start, blocks::wrap(&display, range.start, range.end)?))
+    }
+
+    /// Whether there's a selection that can be made to hide.
+    pub fn can_hide(&self, project: &Project, clip: u64) -> bool {
+        self.hidden(project, clip).is_some()
+    }
+
+    /// Make the selected part of a clip's text hide. Returns where the block or handle to edit is.
+    pub fn hide_selected(&mut self, ctx: &egui::Context, project: &mut Project, clip: u64) -> Option<usize> {
+        let (at, mut display) = self.hidden(project, clip)?;
+        self.selected = None;
+        save(ctx, text_id(clip), &mut display, &mut project.get_mut(clip)?.text);
+        Some(at)
     }
 
     /// `number` is the message's place in the list, or `None` with the timeline, which has the message's options in a
@@ -312,9 +325,12 @@ impl Editor {
         let over = chars > MAX_CHARS || lines > MAX_LINES;
         let text = clip.text.clone();
 
+        let can_hide = self.can_hide(project, id);
         let row = ui.horizontal(|ui| {
             let live = ui.button("Add live info").on_hover_text("The time, your song, the weather and more");
             let emoji = ui.button("Emoji");
+            // In the timeline it's under Options.
+            let hide = number.is_some() && can_hide && ui.button("Hide selected\u{2026}").clicked();
             // Above the text, so you can see what you're adding to.
             let above = |button: &Response| {
                 theme::menu(Popup::from_toggle_button_response(button))
@@ -338,7 +354,7 @@ impl Editor {
                 .with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let action = if number.is_none() {
                         let button = ui.button("Options");
-                        theme::menu(Popup::from_toggle_button_response(&button)).show(|ui| options(ui, project, id)).and_then(|r| r.inner)
+                        theme::menu(Popup::from_toggle_button_response(&button)).show(|ui| options(ui, project, id, can_hide)).and_then(|r| r.inner)
                     } else {
                         None
                     };
@@ -350,7 +366,12 @@ impl Editor {
                     action
                 })
                 .inner;
-            (picked, if live.clicked() { Some(Action::LiveInfo) } else { action })
+            let action = match () {
+                _ if live.clicked() => Some(Action::LiveInfo),
+                _ if hide => Some(Action::HideSelected),
+                _ => action,
+            };
+            (picked, action)
         });
         let (picked, mut action) = row.inner;
         if let Some(at) = clicked {
@@ -467,6 +488,10 @@ impl Editor {
         });
         let hovered = draw_blocks(ui, &out);
         let mut clicked = None;
+        if out.response.has_focus() {
+            let range = out.cursor_range.map(|r| r.as_sorted_char_range()).filter(|r| !r.is_empty());
+            self.selected = range.map(|r| (clip, r.start.0..r.end.0));
+        }
         if let Some((at, c)) = hovered {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
             clicked = out.response.clicked().then_some(at);

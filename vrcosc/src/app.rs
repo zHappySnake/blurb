@@ -387,22 +387,25 @@ impl App {
         match action {
             Some(editor::Action::Delete) => self.delete(project, true),
             Some(editor::Action::Duplicate) => self.duplicate(project, true),
-            Some(editor::Action::Optional) => {
-                if let Some(id) = self.timeline.selected {
-                    self.editor.make_optional(ctx, project, id);
+            Some(editor::Action::HideSelected) => {
+                let at = self.timeline.selected.and_then(|id| self.editor.hide_selected(ctx, project, id));
+                if let Some(at) = at {
+                    self.edit_block(project, at);
                 }
             }
-            Some(editor::Action::Block(at)) => {
-                self.block = self.timeline.selected.and_then(|id| block_editor::Editor::open(project, id, at));
-                if self.block.is_some() {
-                    self.open(Dialog::Block);
-                }
-            }
+            Some(editor::Action::Block(at)) => self.edit_block(project, at),
             Some(editor::Action::LiveInfo) => self.open(Dialog::LiveInfo),
             // Straight to what there is to fill in.
             Some(editor::Action::SetUp(source)) if palette::has_settings(source) => self.open(Dialog::Settings(Page::Extension(source))),
             Some(editor::Action::SetUp(source)) => self.open(Dialog::Extensions(Some(source))),
             None => {}
+        }
+    }
+
+    fn edit_block(&mut self, project: &Project, at: usize) {
+        self.block = self.timeline.selected.and_then(|id| block_editor::Editor::open(project, id, at));
+        if self.block.is_some() {
+            self.open(Dialog::Block);
         }
     }
 
@@ -545,7 +548,8 @@ impl eframe::App for App {
                 self.editor.focus |= out.added;
                 theme::menu(Popup::context_menu(&out.response)).show(|ui| match self.timeline.menu_clip {
                     Some(id) => {
-                        let action = editor::options(ui, &mut s.project, id);
+                        let can_hide = self.editor.can_hide(&s.project, id);
+                        let action = editor::options(ui, &mut s.project, id, can_hide);
                         self.act(&ctx, &mut s.project, action);
                     }
                     None => self.loop_items(ui, s, pos),
