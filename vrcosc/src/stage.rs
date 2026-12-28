@@ -245,7 +245,7 @@ pub fn update_settings(ui: &mut egui::Ui, set: &mut Settings) {
     if ui.add_enabled(status != Status::Checking, Button::new("Check now")).clicked() {
         update::check_now();
     }
-    if ui.checkbox(&mut set.check_updates, "Check for updates automatically").changed() {
+    if ui.add(theme::Switch::new(&mut set.check_updates, "Check for updates automatically")).changed() {
         update::set_automatic(set.check_updates);
     }
     ui.hyperlink_to("Releases on GitHub", update::RELEASES_PAGE);

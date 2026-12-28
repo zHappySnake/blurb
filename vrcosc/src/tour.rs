@@ -55,7 +55,7 @@ const LIVE_INFO: usize = 2;
 const STEPS: [Step; 5] = [
     Step {
         title: "What do you want to show?",
-        text: "Tick what you'd use. The app leaves out the rest. For just your own words, untick everything. You can change \
+        text: "Turn on what you'd use. The app leaves out the rest. For just your own words, turn everything off. You can change \
                this any time under Extensions.",
         praise: "",
         done: |_, _| false,

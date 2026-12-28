@@ -6,7 +6,7 @@ A custom extension adds its own `{{Variables}}` to vrcosc. It's a folder with tw
 
 1. In vrcosc, click **Extensions → Make one**. This adds a small working extension and opens its folder.
 2. Change the two files.
-3. Click **Reload**, and tick your extension to turn it on.
+3. Click **Reload**, and switch your extension on.
 
 If something is wrong, **Extensions** says what and in which line. To share an extension, zip its folder. To install one, unzip it into the extensions folder:
 

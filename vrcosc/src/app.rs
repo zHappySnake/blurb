@@ -226,7 +226,7 @@ impl App {
         }
         ui.add_space(10.0);
         dialog::heading(ui, "Sound");
-        ui.checkbox(&mut s.settings.notify_sound, "Play VRChat's sound for each message");
+        ui.add(theme::Switch::new(&mut s.settings.notify_sound, "Play VRChat's sound for each message"));
     }
 
     fn undo_items(&mut self, ui: &mut egui::Ui, project: &mut Project) {

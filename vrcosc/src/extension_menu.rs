@@ -96,11 +96,10 @@ impl Menu {
 fn row(ui: &mut egui::Ui, source: Source, works: bool, selected: &mut Source, settings: &mut Settings) {
     let line = egui::Vec2::new(ui.available_width(), 30.0);
     ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
+        ui.spacing_mut().item_spacing.x = 6.0;
         ui.set_min_height(line.y);
         let mut on = settings.uses(source) && works;
-        let switch = ui.add_enabled(works, egui::Checkbox::without_text(&mut on));
-        switch.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, works, on, source.label()));
+        let switch = ui.add_enabled(works, theme::Switch::bare(&mut on, source.label()));
         if switch.changed() {
             settings.set_uses(source, on);
             *selected = source;
@@ -169,14 +168,14 @@ fn about(ui: &mut egui::Ui, ext: &Extension) {
     }
 }
 
-/// A checkbox for each built-in source, for the tour.
+/// A switch for each built-in source, for the tour.
 pub fn built_in(ui: &mut egui::Ui, settings: &mut Settings) {
     for source in Source::ALL {
         let mut on = settings.uses(source);
         let mut label = LayoutJob::default();
         label.append(source.label(), 0.0, TextFormat::simple(FontId::proportional(14.0), theme::source(source)));
         label.append(&format!("\n{}", source.about()), 0.0, TextFormat::simple(FontId::proportional(12.0), theme::MUTED));
-        if ui.checkbox(&mut on, label).changed() {
+        if ui.add(theme::Switch::new(&mut on, label)).changed() {
             settings.set_uses(source, on);
         }
     }

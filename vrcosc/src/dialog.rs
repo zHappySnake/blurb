@@ -10,7 +10,7 @@ const SIZE: Vec2 = Vec2::new(780.0, 520.0);
 /// Kept free around it in a small window.
 const EDGE: f32 = 40.0;
 const PADDING: i8 = 18;
-const SIDE: f32 = 200.0;
+const SIDE: f32 = 210.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Dialog {

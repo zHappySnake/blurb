@@ -60,7 +60,7 @@ Everything live comes from an extension: **Time**, **Weather**, **Music**, **Hea
 
 - One that's off does nothing in the background, and its variables stay empty in your messages. The app says so below the text, and **Turn on** brings it back.
 - Searching in **Add live info** finds all the built-in ones, and picking something from one turns it on.
-- **Custom** extensions add more. Put the extension's folder into the extensions folder (**Open folder**), click **Reload** and tick it. They're off until you do. Click one to see which websites it connects to, its settings and its log.
+- **Custom** extensions add more. Put the extension's folder into the extensions folder (**Open folder**), click **Reload** and switch it on. They're off until you do. Click one to see which websites it connects to, its settings and its log.
 - To write your own, see [Making extensions](https://github.com/zHappySnake/vrcosctextthingymabob/blob/master/docs/extensions.md).
 
 ## Updates
