@@ -5,6 +5,7 @@ mod api;
 mod app;
 mod block_editor;
 mod blocks;
+mod condition;
 mod dialog;
 mod editor;
 mod emoji;

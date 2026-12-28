@@ -1,6 +1,7 @@
 //! `{{Variable}}` substitution and `[[optional sections]]`. Add new variables to `VARIABLES`
 //! and `lookup`.
 
+use crate::condition::Condition;
 use crate::model::{MAX_CHARS, MAX_LINES};
 use crate::{extensions, headset, heart, music, slimevr, sysstats, weather};
 use std::ops::Range;
@@ -243,6 +244,17 @@ pub fn sources(template: &str) -> Vec<Source> {
             out.push(source);
         }
     }
+    // What decides whether something hides is needed too.
+    let mut rest = template;
+    while let Some((_, section, after)) = next_section(rest) {
+        let looked_at = Condition::split(section).0.and_then(|c| find(c.expr.split('|').next()?.trim()));
+        if let Some(v) = looked_at
+            && !out.contains(&v.source)
+        {
+            out.push(v.source);
+        }
+        rest = after;
+    }
     out
 }
 
@@ -253,7 +265,7 @@ pub enum Token {
     Variable(Source),
     /// `{{Something}}` that isn't a variable and will be sent as written.
     Unknown,
-    /// The `[[` or `]]` around an optional section.
+    /// The `[[`, with a condition if there is one, or `]]` around an optional section.
     Bracket,
 }
 
@@ -263,8 +275,10 @@ pub fn tokens(template: &str) -> Vec<(Range<usize>, Token)> {
     let mut at = 0;
     while let Some((before, section, after)) = next_section(&template[at..]) {
         let open = at + before.len();
-        let inner = open + 2..open + 2 + section.len();
-        let bracket = if render_variables(section).has_variable { Token::Bracket } else { Token::Text };
+        let (condition, text) = Condition::split(section);
+        let end = open + 2 + section.len();
+        let inner = end - text.len()..end;
+        let bracket = if condition.is_some() || render_variables(text).has_variable { Token::Bracket } else { Token::Text };
         variable_tokens(template, at..open, &mut out);
         out.push((open..inner.start, bracket));
         variable_tokens(template, inner.clone(), &mut out);
@@ -421,7 +435,7 @@ fn fmt_duration(secs: u64) -> String {
     if d > 0 { format!("{d}d {h}h") } else if h > 0 { format!("{h}h {m}m") } else { format!("{m}m") }
 }
 
-/// Fill in variables. `[[sections]]` are left out while a variable inside has no data; a line
+/// Fill in variables. `[[sections]]` are left out while a variable inside has no data or their [`Condition`] is met; a line
 /// left blank by that is removed too.
 pub fn render(template: &str) -> String {
     let mut out = String::with_capacity(template.len());
@@ -429,13 +443,14 @@ pub fn render(template: &str) -> String {
     while let Some((before, section, after)) = next_section(rest) {
         out.push_str(&render_variables(before).text);
         rest = after;
+        let (condition, section) = Condition::split(section);
         let r = render_variables(section);
-        if !r.has_variable {
+        if condition.is_none() && !r.has_variable {
             // Not a section, just brackets (or a misspelled variable, which should stay visible).
             out.push_str("[[");
             out.push_str(&r.text);
             out.push_str("]]");
-        } else if !r.missing {
+        } else if !r.missing && !condition.is_some_and(|c| c.met()) {
             out.push_str(&r.text);
         } else {
             let line_start = out.rfind('\n').map_or(0, |i| i + 1);
@@ -539,6 +554,23 @@ pub fn clamp_to_chatbox(text: &str) -> String {
 mod tests {
     use super::*;
     use crate::api;
+
+    #[test]
+    fn hides_on_a_condition() {
+        // A heart rate is never there in tests, the weekday always is.
+        assert_eq!(render("a[[hide if Weekday is filled: b]]"), "a");
+        assert_eq!(render("a[[hide if Weekday is empty: b]]"), "ab");
+        assert_eq!(render("a[[hide if Heartbeat is empty:  {{Weekday}}]]"), "a");
+        assert_eq!(render("a[[hide if Heartbeat above \"5\": b]]"), "ab");
+        assert_eq!(render(&format!("a\n[[hide if Weekday is \"{}\": b]]\nc", render("{{Weekday}}"))), "a\nc");
+        // Still hides without data.
+        assert_eq!(render("a[[hide if Weekday is empty: {{Heartbeat}}]]"), "a");
+        assert_eq!(sources("[[hide if CPU above \"5\": {{Time}}]]"), [Source::Time, Source::Computer]);
+        let text = "[[hide if CPU is empty: {{Time}}]]x";
+        let tokens = tokens(text);
+        assert_eq!(tokens.iter().map(|(r, _)| &text[r.clone()]).collect::<String>(), text);
+        assert_eq!(tokens[1].1, Token::Variable(Source::Time));
+    }
 
     #[test]
     fn keeps_unknown_and_plain_text() {
