@@ -1,7 +1,7 @@
 //! Writing one message: the text with its variables as blocks to click, suggestions while typing `{{`,
 //! and how the result reads in VRChat.
 
-use crate::blocks::{self, Block};
+use crate::blocks::{self, Block, Hide};
 use crate::emoji::{insert_at_cursor, wrap_selection};
 use crate::model::{MAX_CHARS, MAX_LINES, MIN_CLIP, Project, Settings};
 use crate::palette::Palette;
@@ -154,7 +154,7 @@ fn label(ui: &egui::Ui, c: char, width: f32) -> Option<(Arc<egui::Galley>, Color
     };
     let format = |color| TextFormat::simple(FontId::proportional(14.0), color);
     let mut job = LayoutJob::default();
-    let (before, after) = block.hide.clone().unwrap_or_default();
+    let Hide { before, after, .. } = block.hide.clone().unwrap_or_default();
     job.append(&before, 0.0, format(theme::TEXT));
     let name = known.map_or(block.name.as_str(), |v| v.label);
     job.append(name, 0.0, format(color));
@@ -217,7 +217,7 @@ fn draw_blocks(ui: &egui::Ui, out: &egui::text_edit::TextEditOutput) -> Option<(
             let Some((text, color)) = label(ui, glyph.chr, out.text_clip_rect.width() - 24.0) else {
                 // A handle: a bracket with rounded corners.
                 let color = if over || picked { theme::TEXT } else { theme::MUTED };
-                let side = if glyph.chr == blocks::OPEN { 1.0 } else { -1.0 };
+                let side = if blocks::is_open(glyph.chr) { 1.0 } else { -1.0 };
                 let (x, y) = (rect.center().x, rect.shrink(2.0).y_range());
                 let tip = x + 4.0 * side;
                 let back = x - 2.0 * side;
@@ -244,7 +244,9 @@ fn draw_blocks(ui: &egui::Ui, out: &egui::text_edit::TextEditOutput) -> Option<(
 /// What a block says when the pointer is on it.
 fn hint(ui: &mut egui::Ui, c: char) {
     let Some(block) = Block::of(c) else {
-        ui.label("What's between these hides while something in it is empty. Click to change that.");
+        let when = blocks::condition(c).map_or("while something in it is empty".into(), |c| format!("if {}", c.describe()));
+        ui.label(format!("What's between these hides {when}."));
+        ui.label(RichText::new("Click to change it").small().color(theme::MUTED));
         return;
     };
     let value = match template::find(&block.name) {
@@ -253,6 +255,9 @@ fn hint(ui: &mut egui::Ui, c: char) {
         Some(_) => template::value(&block.expr()).map_or("Nothing to show right now".into(), |v| format!("Now: {v}")),
     };
     ui.label(value);
+    if let Some(condition) = block.hide.and_then(|h| h.condition) {
+        ui.label(format!("Hides if {}", condition.describe()));
+    }
     ui.label(RichText::new("Click to change it").small().color(theme::MUTED));
 }
 

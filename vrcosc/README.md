@@ -26,7 +26,7 @@ Writing a message:
 
 - The welcome tour asks what you want to show, and the app leaves out the rest. Change it any time under [**Extensions**](#extensions).
 - **Add live info** has the time, your song, the weather and more, with their current values.
-- Live info shows up as a block in your message. Click a block to change what it shows, its time zone or city, or to hide it while there's nothing to show. Delete, copy and paste it like a letter.
+- Live info shows up as a block in your message. Click a block to change what it shows, or its time zone or city. When to hide it is under **Advanced**. Delete, copy and paste it like a letter.
 - You can also type `{{` for a list. Use the arrow keys and **Enter**, or click one. A block with a `?` is one vrcosc doesn't know.
 - If something has no data, such as a song while nothing plays, the app says so and offers to hide that line while it's empty.
 - An empty message is a pause.
@@ -121,14 +121,20 @@ To add a variable, add a `VarInfo` entry with its source to `VARIABLES` in `src/
 
 ## Optional text
 
-Click a block and turn on **Hide while there's nothing to show** to hide it, along with the text you set before and after it. A part with several blocks that hides together has a handle at each end. Click one to always show that part again.
+Click a block and open **Advanced** to choose when it hides, along with the text you set before and after it:
 
-This is saved with `[[` and `]]` around the part, which you can also type or paste. `[[❤️ {{Heartbeat}} bpm]]` shows `❤️ 72 bpm`, or nothing at all without a heart rate. **Hide this line when empty** does it for you when something has no data. In the timeline, **Options → Hide selected text when empty** does it for the selected text.
+- **While there's nothing to show**: for example, no song is playing.
+- **If…**: when some live info is above, below or the same as something, contains it, or has something to show or not. For example, hide the CPU use if it's below 50, or a message if the time is after 22:00. It hides while there's nothing to show too.
 
+A part with several blocks that hides together has a handle at each end. Click one to change when it hides, or to always show it. **Hide this line when empty** does it for you when something has no data. In the timeline, **Options → Hide selected text when empty** does it for the selected text.
+
+This is saved with `[[` and `]]` around the part, which you can also type or paste. `[[❤️ {{Heartbeat}} bpm]]` shows `❤️ 72 bpm`, or nothing at all without a heart rate. A condition comes first: `[[hide if CPU below "50": CPU {{CPU}}%]]`. Instead of `below` there's `above`, `is`, `is not`, `contains` and `lacks`, and without a value `is empty:` and `is filled:`.
+
+- Comparing works with numbers, times, dates and durations like `3h 12m`. Text is compared without looking at upper and lower case. Info without data is never above, below or the same as anything.
 - No data means the variable is empty, `N/A` or still loading (`…`). A `0` counts as data.
 - With several variables in one section, all of them need data. Use a section for each to hide them separately: `[[❤️ {{Heartbeat}}]][[ 🔋 {{TrackerBattery}}%]]`.
 - A line that only had hidden sections is removed, so no gap is left.
-- Sections can span lines but can't be nested. Brackets without a known variable inside stay as written.
+- Sections can span lines but can't be nested. Brackets without a known variable inside or a condition stay as written.
 
 ## Heart rate
 
@@ -195,6 +201,7 @@ A song the extension stops updating is dropped after 90 seconds. **Extensions �
 | `src/script.rs` | Lua sandbox for custom extensions |
 | `src/dialog.rs` | Frame and columns of the large dialogs |
 | `src/extension_menu.rs` | Extensions dialog |
+| `src/condition.rs` | Conditions that hide a part of a message |
 | `src/blocks.rs`, `src/block_editor.rs` | Variables as blocks in the text box, and the dialog to change one. `fonts/blocks.ttf` holds their place |
 | `src/template.rs` | `{{Variable}}` and `[[optional]]` rendering, chatbox limits |
 | `src/api.rs` | Local HTTP API for the browser extension |

@@ -3,13 +3,14 @@
 //! What's saved and sent keeps the `{{Variable}}` and `[[optional]]` form of [`crate::template`]. A section with one
 //! variable becomes one block together with the text around it; a section with more gets a handle at each end.
 
+use crate::condition::Condition;
 use crate::template;
 use std::sync::Mutex;
 
 /// The characters are private to this app. `fonts/blocks.ttf` has them, all empty and exactly as wide as the font size.
 const FIRST: u32 = 0xF0000;
 const COUNT: usize = 2048;
-/// The handles around a part that hides together.
+/// The handles around a part that hides together. With a condition, the first one is another character.
 pub const OPEN: char = '\u{F0000}';
 pub const CLOSE: char = '\u{F0001}';
 const HANDLES: usize = 2;
@@ -19,37 +20,82 @@ pub struct Block {
     pub name: String,
     /// What's after the `|`, for example a time zone.
     pub arg: Option<String>,
-    /// Hidden while there's no data, with this text before and after it.
-    pub hide: Option<(String, String)>,
+    pub hide: Option<Hide>,
+}
+
+/// A block that hides while there's no data, or also when a condition is met.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Hide {
+    pub condition: Option<Condition>,
+    /// Text around it that hides too.
+    pub before: String,
+    pub after: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Special {
+    Block(Block),
+    /// The first handle of a part with a condition.
+    Open(Condition),
 }
 
 /// Every block there was since the app started, so that undo and the clipboard can bring them back.
-static KNOWN: Mutex<Vec<Block>> = Mutex::new(Vec::new());
+static KNOWN: Mutex<Vec<Special>> = Mutex::new(Vec::new());
 
-impl Block {
-    fn new(expr: &str, hide: Option<(&str, &str)>) -> Self {
-        let (name, arg) = expr.split_once('|').map_or((expr, None), |(name, arg)| (name, Some(arg.trim().to_owned())));
-        Self { name: name.trim().to_owned(), arg, hide: hide.map(|(a, b)| (a.to_owned(), b.to_owned())) }
-    }
-
-    /// The block for a character, if it is one.
-    pub fn of(c: char) -> Option<Self> {
+impl Special {
+    fn of(c: char) -> Option<Self> {
         let i = (c as u32).checked_sub(FIRST)? as usize;
         KNOWN.lock().unwrap().get(i.checked_sub(HANDLES)?).cloned()
     }
 
-    /// Equal blocks have the same character. `None` once there are too many, which takes thousands of different ones.
-    fn char(&self) -> Option<char> {
+    /// Equal ones have the same character. `None` once there are too many, which takes thousands of different ones.
+    fn char(self) -> Option<char> {
         let mut known = KNOWN.lock().unwrap();
-        let i = match known.iter().position(|b| b == self) {
+        let i = match known.iter().position(|k| *k == self) {
             Some(i) => i,
             None if known.len() + HANDLES < COUNT => {
-                known.push(self.clone());
+                known.push(self);
                 known.len() - 1
             }
             None => return None,
         };
         char::from_u32(FIRST + (i + HANDLES) as u32)
+    }
+}
+
+/// The first handle of a part, which hides when the condition is met.
+pub fn open_with(condition: Option<Condition>) -> Option<char> {
+    condition.map_or(Some(OPEN), |c| Special::Open(c).char())
+}
+
+pub fn is_open(c: char) -> bool {
+    c == OPEN || condition(c).is_some()
+}
+
+/// The condition of a first handle.
+pub fn condition(c: char) -> Option<Condition> {
+    match Special::of(c)? {
+        Special::Open(condition) => Some(condition),
+        Special::Block(_) => None,
+    }
+}
+
+impl Block {
+    fn new(expr: &str, hide: Option<Hide>) -> Self {
+        let (name, arg) = expr.split_once('|').map_or((expr, None), |(name, arg)| (name, Some(arg.trim().to_owned())));
+        Self { name: name.trim().to_owned(), arg, hide }
+    }
+
+    /// The block for a character, if it is one.
+    pub fn of(c: char) -> Option<Self> {
+        match Special::of(c)? {
+            Special::Block(block) => Some(block),
+            Special::Open(_) => None,
+        }
+    }
+
+    fn char(&self) -> Option<char> {
+        Special::Block(self.clone()).char()
     }
 
     pub fn expr(&self) -> String {
@@ -62,14 +108,17 @@ impl Block {
     /// As it's saved.
     pub fn text(&self) -> String {
         match &self.hide {
-            Some((before, after)) => format!("[[{before}{{{{{}}}}}{after}]]", self.expr()),
+            Some(Hide { condition, before, after }) => {
+                let condition = condition.as_ref().map(Condition::text).unwrap_or_default();
+                format!("[[{condition}{before}{{{{{}}}}}{after}]]", self.expr())
+            }
             None => format!("{{{{{}}}}}", self.expr()),
         }
     }
 
     /// Without hiding by itself, for inside a part that already does.
     fn plain(&self) -> String {
-        let (before, after) = self.hide.clone().unwrap_or_default();
+        let Hide { before, after, .. } = self.hide.clone().unwrap_or_default();
         format!("{before}{{{{{}}}}}{after}", self.expr())
     }
 }
@@ -101,7 +150,13 @@ pub fn to_display(text: &str) -> String {
     let mut rest = text;
     while let Some((before, section, after)) = template::next_section(rest) {
         variables(before, &mut out);
+        let whole = section;
+        let (condition, section) = Condition::split(section);
         match next_variable(section) {
+            None if condition.is_some() => match open_with(condition) {
+                Some(open) => out.extend([&open.to_string(), section, &CLOSE.to_string()]),
+                None => out.extend(["[[", whole, "]]"]),
+            },
             None => {
                 out.push_str("[[");
                 out.push_str(section);
@@ -109,10 +164,10 @@ pub fn to_display(text: &str) -> String {
             }
             Some((start, expr, end)) => {
                 let single = next_variable(end).is_none() && !section.contains('\n');
-                match Block::new(expr, Some((start, end))).char().filter(|_| single) {
+                match Block::new(expr, Some(Hide { condition: condition.clone(), before: start.into(), after: end.into() })).char().filter(|_| single) {
                     Some(c) => out.push(c),
                     None => {
-                        out.push(OPEN);
+                        out.push(open_with(condition).unwrap_or(OPEN));
                         variables(section, &mut out);
                         out.push(CLOSE);
                     }
@@ -145,23 +200,26 @@ pub fn from_display(display: &str) -> String {
     let mut rest = display;
     while let Some(c) = rest.chars().next() {
         let after = &rest[c.len_utf8()..];
-        if c == OPEN
+        if is_open(c)
             && let Some((inside, next)) = after.split_once(CLOSE)
         {
             let has_block = inside.chars().any(|c| Block::of(c).is_some());
             let plain = |c| match Block::of(c) {
                 Some(b) => b.plain(),
-                None if c == OPEN => String::new(),
+                None if is_open(c) => String::new(),
                 None => c.to_string(),
             };
             let inside: String = inside.chars().map(plain).collect();
-            out += &if has_block { format!("[[{inside}]]") } else { inside };
+            let condition = condition(c).map(|c| c.text());
+            // Without either there's nothing to hide for.
+            let hides = has_block || condition.is_some();
+            out += &if hides { format!("[[{}{inside}]]", condition.unwrap_or_default()) } else { inside };
             rest = next;
             continue;
         }
         match Block::of(c) {
             Some(b) => out += &b.text(),
-            None if c == OPEN || c == CLOSE => {}
+            None if is_open(c) || c == CLOSE => {}
             None => out.push(c),
         }
         rest = after;
@@ -181,7 +239,7 @@ pub fn tidy(display: &str, cursor: usize) -> (String, usize) {
 
 /// Where the part around a character begins and ends, if it's in one that hides together.
 pub fn group(display: &[char], at: usize) -> Option<(usize, usize)> {
-    let open = display[..=at].iter().rposition(|&c| c == OPEN)?;
+    let open = display[..=at].iter().rposition(|&c| is_open(c))?;
     let close = open + display[open..].iter().position(|&c| c == CLOSE)?;
     (close >= at).then_some((open, close))
 }
@@ -215,8 +273,17 @@ mod tests {
         assert_eq!(to_display("{{Time}}"), to_display("{{ Time }}"));
         assert_ne!(to_display("{{Time}}"), to_display("{{Date}}"));
         let b = Block::of(to_display("[[a{{Time|UTC}}b]]").chars().next().unwrap()).unwrap();
-        assert_eq!((b.name.as_str(), b.arg.as_deref(), b.hide), ("Time", Some("UTC"), Some(("a".into(), "b".into()))));
+        assert_eq!((b.name.as_str(), b.arg.as_deref(), b.hide), ("Time", Some("UTC"), Some(Hide { condition: None, before: "a".into(), after: "b".into() })));
         assert!(Block::of('x').is_none() && Block::of(OPEN).is_none());
+    }
+
+    #[test]
+    fn conditions_are_kept() {
+        assert_eq!(round_trip("[[hide if CPU above \"80\": a {{CPU}}%]]"), 1);
+        assert_eq!(round_trip("[[hide if CPU above \"80\": {{CPU}} {{GPU}}]]"), 5);
+        assert_eq!(round_trip("[[hide if Song is empty: hi]]"), 4);
+        let display = to_display("[[hide if Song is empty: hi]]");
+        assert_eq!(from_display(&display.replace(CLOSE, "")), "hi");
     }
 
     #[test]
