@@ -8,7 +8,7 @@ use crate::palette::{self, Palette};
 use crate::template::Source;
 use crate::timeline::{NEW_CLIP_LEN, Timeline};
 use crate::tour::{self, Places, Progress, Tour};
-use crate::{extension_menu, extensions, heart, stage, template, theme, update, weather};
+use crate::{extension_menu, extensions, heart, music, stage, template, theme, update, weather};
 use eframe::egui::{self, Align2, Area, Frame, Margin, Order, Popup, util::undoer::Undoer};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -571,6 +571,7 @@ impl eframe::App for App {
         self.deleted_note(&ctx, &mut s.project);
         self.show_dialog(&ctx, s);
         // After everything that changes the settings.
+        music::configure(s.settings.music_player);
         extensions::configure(&s.settings);
 
         // Without the empty space at the bottom.

@@ -6,6 +6,7 @@
 //! request every 5 seconds, so that's used just for the song at connect.
 
 use crate::api::{Song, SongUpdate};
+use crate::music;
 use crate::{extensions, template::Source};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -86,6 +87,11 @@ pub fn disconnect() {
     }
 }
 
+/// Whether it's one of the places to get the song from.
+fn wanted() -> bool {
+    extensions::on(Source::Music) && music::player() != music::Player::Spotify
+}
+
 fn token_path() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join("vrcosc").join("ytmdesktop-token"))
 }
@@ -103,7 +109,7 @@ fn run() {
     let mut last_try: Option<Instant> = None;
     loop {
         std::thread::sleep(TICK);
-        if !extensions::on(Source::Music) {
+        if !wanted() {
             continue;
         }
         let (ask, token) = {
@@ -139,7 +145,7 @@ fn run() {
         {
             let current = || {
                 let s = STATE.lock().unwrap();
-                !s.ask && s.token.as_ref() == Some(&token) && extensions::on(Source::Music)
+                !s.ask && s.token.as_ref() == Some(&token) && wanted()
             };
             let result = session(SERVER, &token, &current, |song| {
                 let mut s = STATE.lock().unwrap();

@@ -3,12 +3,15 @@
 
 use crate::emoji::EmojiPicker;
 use crate::model::Settings;
+use crate::music::Player;
 use crate::template::{self, Source, VarInfo};
 use crate::{api, dialog, extension_menu, extensions, headset, heart, music, slimevr, theme, weather, ytmdesktop};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Id, Pos2, Rect, RichText, Sense, TextEdit, Vec2, WidgetInfo,
     Role, text::LayoutJob,
 };
+
+const SPOTIFY_GUIDE: &str = "https://github.com/zHappySnake/vrcosctextthingymabob#show-your-spotify-song";
 
 const ROW_H: f32 = 27.0;
 
@@ -60,12 +63,9 @@ fn status(source: Source) -> Option<(String, Color32)> {
             Some(weather::Entry::Failed(e)) => (e, theme::WARN),
         },
         Source::Music => match (music::song(), api::listening()) {
-            (Some(song), _) => {
-                let state = if song.update.playing { "Playing" } else { "Paused" };
-                (format!("{state}: {}", song.update.title), theme::OK)
-            }
-            (None, Some(Err(e))) => (format!("Can't listen for the Spotify extension: {e}"), theme::WARN),
-            (None, _) => waiting("Nothing playing. Needs the Spotify extension in Chrome, or YTMDesktop."),
+            (Some(song), _) => playing(&song),
+            (None, Some(Err(e))) if music::player() != Player::YtmDesktop => (format!("Can't listen for the Spotify extension: {e}"), theme::WARN),
+            (None, _) => waiting("Nothing playing. Choose and connect your player in its settings."),
         },
         Source::Heart => match heart::status() {
             heart::Status::Off => waiting("Off"),
@@ -217,7 +217,8 @@ pub fn setup(ui: &mut egui::Ui, source: Source, settings: &mut Settings) {
                 ui.selectable_value(&mut settings.weather_units, weather::Units::Imperial, "°F").on_hover_text("°F and mph");
             });
         }
-        Source::Music => ytmdesktop_setup(ui),
+        // Says how each player is doing by itself.
+        Source::Music => return music_setup(ui, settings),
         Source::Custom(id) => extension_menu::fields(ui, id, settings),
         _ => {}
     }
@@ -236,12 +237,45 @@ fn status_line(ui: &mut egui::Ui, source: Source) {
     }
 }
 
-/// Connect button for YTMDesktop, and how that's going.
-fn ytmdesktop_setup(ui: &mut egui::Ui) {
-    let status = ytmdesktop::status();
-    // Out of the way for everyone who doesn't use it.
-    let used = status != ytmdesktop::Status::Off;
-    egui::CollapsingHeader::new("I use YTMDesktop").default_open(used).show(ui, |ui| ytmdesktop_connection(ui, status));
+/// Which player the song comes from, and connecting to it.
+fn music_setup(ui: &mut egui::Ui, settings: &mut Settings) {
+    let choice = &mut settings.music_player;
+    dialog::heading(ui, "Where your song comes from");
+    ui.radio_value(choice, Player::Any, "Whichever is playing");
+    ui.radio_value(choice, Player::Spotify, "Spotify in Chrome");
+    ui.radio_value(choice, Player::YtmDesktop, "YTMDesktop, for YouTube Music");
+    let choice = *choice;
+
+    if choice != Player::YtmDesktop {
+        ui.add_space(10.0);
+        dialog::heading(ui, "Spotify");
+        let (text, color) = match (api::song(), api::listening()) {
+            (Some(song), _) => playing(&song),
+            (None, Some(Err(e))) => (format!("Can't listen for the Chrome extension: {e}"), theme::WARN),
+            (None, _) => (
+                "Nothing playing. Add the vrcosc extension to Chrome, then play something on open.spotify.com. The Spotify desktop \
+                 app doesn't work."
+                    .into(),
+                theme::MUTED,
+            ),
+        };
+        theme::paragraph(ui, RichText::new(text).color(color));
+        ui.hyperlink_to("How to add the Chrome extension", SPOTIFY_GUIDE);
+    }
+    if choice != Player::Spotify {
+        ui.add_space(10.0);
+        dialog::heading(ui, "YTMDesktop");
+        ytmdesktop_connection(ui, ytmdesktop::status());
+        if let Some(song) = ytmdesktop::song() {
+            let (text, color) = playing(&song);
+            theme::paragraph(ui, RichText::new(text).color(color));
+        }
+    }
+}
+
+fn playing(song: &api::Song) -> (String, Color32) {
+    let state = if song.update.playing { "Playing" } else { "Paused" };
+    (format!("{state}: {}", song.update.title), theme::OK)
 }
 
 fn ytmdesktop_connection(ui: &mut egui::Ui, status: ytmdesktop::Status) {
@@ -282,7 +316,7 @@ fn ytmdesktop_connection(ui: &mut egui::Ui, status: ytmdesktop::Status) {
             }
         }
     });
-    ui.add(egui::Label::new(RichText::new(text).small().color(color)).wrap());
+    theme::paragraph(ui, RichText::new(text).color(color));
 }
 
 /// One line per variable: its name, and what it would show now. Returns the one that was clicked, if they are for picking.

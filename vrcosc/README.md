@@ -161,12 +161,12 @@ Start your VR runtime on this computer; the app finds it by itself. For example,
 Song variables also work with [YTMDesktop](https://ytmdesktop.app), the YouTube Music desktop app:
 
 1. In YTMDesktop's settings, under **Integrations**, turn on **Companion server** and **Enable companion authorization**.
-2. Turn on **Music** under **Extensions**. Under **Settings → Music**, open **I use YTMDesktop** and click **Connect YTMDesktop**.
+2. Turn on **Music** under **Extensions**. Under **Settings → Music**, click **Connect YTMDesktop**.
 3. YTMDesktop asks whether to allow it. Check that both show the same code, and allow it within 30 seconds.
 
 You only do this once; after that it connects by itself. The access token is stored in `~/.config/vrcosc/ytmdesktop-token`. **Disconnect YTMDesktop** deletes it; to revoke it as well, remove vrcosc from **Authorized companions** in YTMDesktop.
 
-If Spotify and YTMDesktop both have a song, the one that is playing is shown, and Spotify if both are.
+**Settings → Music** also sets where the song comes from: only Spotify, only YTMDesktop, or whichever is playing. With the last one, Spotify is shown if both are.
 
 ## Local API
 

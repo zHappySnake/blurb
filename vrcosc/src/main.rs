@@ -37,6 +37,7 @@ fn main() -> eframe::Result {
     let saved = app::load();
     extensions::configure(&saved.settings);
     weather::configure(&saved.settings.weather_location, saved.settings.weather_units);
+    music::configure(saved.settings.music_player);
     heart::set_enabled(saved.settings.uses(template::Source::Heart));
     update::set_automatic(saved.settings.check_updates);
     let shared = Arc::new(Mutex::new(model::Shared {
