@@ -82,6 +82,7 @@ impl VarInfo {
             "Humidity" => "Humidity",
             "TrackerBattery" => "Tracker battery",
             "HMDBattery" => "Headset battery",
+            "HMDCharging" => "Headset charging",
             "CPU" => "CPU",
             "CPUTemp" => "CPU heat",
             "CPUName" => "CPU name",
@@ -144,6 +145,7 @@ pub const VARIABLES: &[VarInfo] = &[
     VarInfo { name: "TrackersActive", label: "Trackers on", source: Source::Trackers, description: "SlimeVR trackers sending data (5)" },
     VarInfo { name: "TrackersTotal", label: "Trackers in total", source: Source::Trackers, description: "SlimeVR trackers seen since the server started (6)" },
     VarInfo { name: "HMDBattery", label: "Headset battery in %", source: Source::Headset, description: "VR headset charge in % (64), from SteamVR, WiVRn or Monado" },
+    VarInfo { name: "HMDCharging", label: "Headset is charging", source: Source::Headset, description: "Whether the VR headset is charging (Yes or No)" },
     VarInfo { name: "Uptime", label: "Computer on for", source: Source::Computer, description: "Time since boot (3h 12m)" },
     VarInfo { name: "CPU", label: "Processor (CPU) use in %", source: Source::Computer, description: "CPU usage in % (23)" },
     VarInfo { name: "CPUTemp", label: "Processor (CPU) heat in °C", source: Source::Computer, description: "CPU temperature in °C (54)" },
@@ -247,6 +249,9 @@ fn lookup(expr: &str) -> Option<String> {
         "TrackersActive" => Some(tracker_stat(|t| Some(t.active))),
         "TrackersTotal" => Some(tracker_stat(|t| Some(t.total))),
         "HMDBattery" => Some(headset::headset().and_then(|h| h.battery).map_or_else(|| NA.into(), |b| b.to_string())),
+        "HMDCharging" => {
+            Some(headset::headset().and_then(|h| h.charging).map_or(NA, |c| if c { "Yes" } else { "No" }).into())
+        }
         _ => song_var(name).or_else(|| stat(name)),
     }
 }
@@ -710,7 +715,7 @@ mod tests {
         // No sensor in tests.
         assert_eq!(render("{{Heartbeat}}"), NA);
         assert_eq!(render("{{TrackerBattery}} {{TrackersActive}}/{{TrackersTotal}}"), "N/A N/A/N/A");
-        assert_eq!(render("{{HMDBattery}}"), NA);
+        assert_eq!(render("{{HMDBattery}} {{HMDCharging}}"), "N/A N/A");
     }
 
     #[test]

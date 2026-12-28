@@ -100,6 +100,7 @@ You don't need these names in the app, where each one has a readable name. They'
 | `{{TrackerBattery}}` | `78` | Average charge of your active SlimeVR trackers in %. See [SlimeVR trackers](#slimevr-trackers) |
 | `{{TrackersActive}}`, `{{TrackersTotal}}` | `5`, `6` | SlimeVR trackers sending data, and all seen since the server started |
 | `{{HMDBattery}}` | `64` | Charge of your VR headset in %. See [Headset battery](#headset-battery) |
+| `{{HMDCharging}}` | `Yes` | Whether your VR headset is charging, `Yes` or `No` |
 | `{{Uptime}}` | `3h 12m` | Time since boot |
 | `{{CPU}}`, `{{CPUTemp}}`, `{{CPUName}}` | `23`, `54`, `AMD Ryzen 5 5600X…` | Usage in %, temperature in °C |
 | `{{RAMUsed}}`, `{{RAMFree}}`, `{{RAMTotal}}`, `{{RAMPercent}}` | `12.3`, `19.0`, `31.3`, `39` | GB, except `Percent` |
@@ -162,9 +163,11 @@ Start SlimeVR Server on this computer; the app finds it by itself. For example, 
 
 Start your VR runtime on this computer; the app finds it by itself. For example, `[[🥽 {{HMDBattery}}%]]` shows `🥽 64%`, or nothing outside VR.
 
+`{{HMDCharging}}` is `Yes` or `No`. To show a different emoji while charging, use it in a condition: `[[hide if HMDCharging is "No": ⚡ {{HMDBattery}}%]][[hide if HMDCharging is "Yes": 🥽 {{HMDBattery}}%]]`.
+
 - **SteamVR** works on Windows and on 64-bit Intel/AMD Linux. **WiVRn** and **Monado** work on Linux, if they are the active OpenXR runtime.
 - The app never starts a runtime.
-- The variable shows `N/A` while none is running, and for headsets that don't report a battery, such as wired ones.
+- The variables show `N/A` while none is running, and for headsets that don't report a battery, such as wired ones. `{{HMDCharging}}` also does if the headset only reports its charge.
 
 ## YTMDesktop
 
@@ -209,7 +212,7 @@ A song the extension stops updating is dropped after 90 seconds. **Extensions �
 | `src/emoji.rs` | Emoji grid and insert-at-cursor helpers |
 | `src/heart.rs` | Bluetooth LE heart rate receiver |
 | `src/slimevr.rs` | SlimeVR Server client for tracker count and battery |
-| `src/headset.rs` | Headset battery from SteamVR, WiVRn or Monado |
+| `src/headset.rs` | Headset battery and charging from SteamVR, WiVRn or Monado |
 | `src/ytmdesktop.rs` | YTMDesktop companion server client |
 | `src/music.rs` | Picks the current song from Spotify and YTMDesktop |
 | `src/update.rs` | Checks GitHub for a newer version |
