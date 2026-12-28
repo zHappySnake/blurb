@@ -494,8 +494,10 @@ impl eframe::App for App {
         self.tour.keys(&ctx);
 
         // ---- Keyboard shortcuts (only when not typing) ----
-        if !touring && self.dialog.is_none() && !ctx.egui_wants_keyboard_input() {
-            let command = |key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, key));
+        let command = |key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, key));
+        let shortcuts = !touring && self.dialog.is_none();
+        // Each text in a message only knows its own changes, so undo is for the whole message there too.
+        if shortcuts && (!ctx.egui_wants_keyboard_input() || self.editor.typing(&ctx)) {
             let redo = ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z));
             if redo || command(egui::Key::Y) {
                 self.redo(&mut s.project);
@@ -503,6 +505,8 @@ impl eframe::App for App {
             if command(egui::Key::Z) {
                 self.undo(&mut s.project);
             }
+        }
+        if shortcuts && !ctx.egui_wants_keyboard_input() {
             if command(egui::Key::D) {
                 self.duplicate(&mut s.project, timeline_view);
             }

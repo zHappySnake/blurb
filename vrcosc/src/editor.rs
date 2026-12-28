@@ -255,6 +255,12 @@ impl Editor {
         self.write(&mut c.text);
     }
 
+    /// Whether the cursor is in the message.
+    pub fn typing(&self, ctx: &egui::Context) -> bool {
+        let focused = ctx.memory(|m| m.focused());
+        self.clip.is_some_and(|clip| self.texts().any(|(l, p)| focused == Some(text_id(clip, l, p))))
+    }
+
     fn type_at_end(&mut self, line: usize) {
         let Some(l) = self.lines.get_mut(line) else { return };
         if !matches!(l.pieces.last(), Some(Piece::Text(_))) {
