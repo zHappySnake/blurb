@@ -1,0 +1,13 @@
+{
+  "name": "GitHub stars",
+  "about": "How many stars a GitHub project has",
+  "version": "1.0",
+  "hosts": ["api.github.com"],
+  "every": 300,
+  "variables": [
+    { "name": "GitHubStars", "label": "Stars", "description": "Number of stars (1234)" }
+  ],
+  "settings": [
+    { "key": "project", "label": "Project", "hint": "owner/name", "default": "zHappySnake/vrcosctextthingymabob" }
+  ]
+}

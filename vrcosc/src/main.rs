@@ -3,9 +3,13 @@
 
 mod api;
 mod app;
+mod condition;
+mod dialog;
 mod editor;
 mod emoji;
 mod engine;
+mod extension_menu;
+mod extensions;
 mod headset;
 mod heart;
 mod install;
@@ -14,6 +18,9 @@ mod model;
 mod music;
 mod osc;
 mod palette;
+mod piece_editor;
+mod pieces;
+mod script;
 mod slimevr;
 mod stage;
 mod sysstats;
@@ -29,8 +36,11 @@ use eframe::egui;
 use std::sync::{Arc, Mutex};
 
 fn main() -> eframe::Result {
+    extensions::reload();
     let saved = app::load();
+    extensions::configure(&saved.settings);
     weather::configure(&saved.settings.weather_location, saved.settings.weather_units);
+    music::configure(saved.settings.music_player, &saved.settings.music_symbols);
     heart::set_enabled(saved.settings.uses(template::Source::Heart));
     update::set_automatic(saved.settings.check_updates);
     let shared = Arc::new(Mutex::new(model::Shared {

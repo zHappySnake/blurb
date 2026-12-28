@@ -2,7 +2,7 @@
 //! that's being used, which keeps working. Runs once on first launch, and again from Settings.
 
 use crate::model::{Settings, Shared};
-use crate::palette;
+use crate::{dialog, extension_menu};
 use crate::template::{self, Token};
 use crate::theme;
 use eframe::egui::{
@@ -55,22 +55,22 @@ const LIVE_INFO: usize = 2;
 const STEPS: [Step; 5] = [
     Step {
         title: "What do you want to show?",
-        text: "Tick what you'd use. The app leaves out the rest. For just your own words, untick everything. You can change \
-               this any time.",
+        text: "Turn on what you'd use. The app leaves out the rest. For just your own words, turn everything off. You can change \
+               this any time under Extensions.",
         praise: "",
         done: |_, _| false,
         place: |_| None,
     },
     Step {
         title: "Write a message",
-        text: "This is what people will see over your head. Click the text box and change it to anything you like.",
+        text: "This is what people will see over your head. Click the text and change it to anything you like.",
         praise: "Nice! That's your message.",
         done: |from, now| from.texts != now.texts,
         place: |p| Some(p.text),
     },
     Step {
         title: "Add live info",
-        text: "Click Add live info and pick one. It keeps itself up to date.",
+        text: "Click +, then Live info, and pick one. It keeps itself up to date.",
         praise: "Added! It updates by itself.",
         done: |from, now| now.live_info > from.live_info,
         place: |p| Some(p.text),
@@ -131,7 +131,7 @@ impl Tour {
 
     /// Call before drawing the window, so nothing else gets these keys. While writing or in a menu they work as usual.
     pub fn keys(&mut self, ctx: &egui::Context) {
-        if !self.running() || ctx.egui_wants_keyboard_input() || Popup::is_any_open(ctx) {
+        if !self.running() || ctx.egui_wants_keyboard_input() || Popup::is_any_open(ctx) || dialog::is_open(ctx) {
             return;
         }
         let key = |key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));
@@ -173,8 +173,8 @@ impl Tour {
             painter.rect_stroke(t, theme::RADIUS, Stroke::new(2.0, theme::SKY), StrokeKind::Outside);
         }
 
-        // A menu needs the room, and is what to look at.
-        if Popup::is_any_open(ctx) {
+        // A menu or dialog needs the room, and is what to look at.
+        if Popup::is_any_open(ctx) || dialog::is_open(ctx) {
             return;
         }
         // Under the part it's about, or above when that's in the lower half.
@@ -197,7 +197,7 @@ impl Tour {
                 ui.add(Label::new(step.text).wrap());
                 if i == CHOOSE {
                     ui.add_space(4.0);
-                    palette::choices(ui, settings);
+                    extension_menu::built_in(ui, settings);
                 }
                 if done {
                     ui.add(Label::new(RichText::new(step.praise).color(theme::OK)).wrap());

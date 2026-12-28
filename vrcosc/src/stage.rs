@@ -1,12 +1,13 @@
 //! The top of the window: the bubble as it is over your head right now, the buttons that play it, and Settings.
 //! The sky is lit while messages are going out and dark while they aren't.
 
+use crate::dialog::{Dialog, Page};
 use crate::model::{Settings, Shared};
 use crate::theme::{self, mix};
 use crate::template;
 use crate::update;
 use eframe::egui::{
-    self, Align, Align2, Button, Color32, CornerRadius, DragValue, FontId, Layout, Mesh, Popup, Pos2, Rect, Response,
+    self, Align, Align2, Button, Color32, CornerRadius, DragValue, FontId, Layout, Mesh, Pos2, Rect,
     RichText, Sense, Shape, Stroke, UiBuilder, Vec2, text::LayoutJob,
 };
 
@@ -16,8 +17,8 @@ const SIDE: f32 = 136.0;
 const HORIZON: f32 = 0.8;
 
 pub struct Output {
-    /// The settings button.
-    pub settings: Response,
+    /// A button for one was clicked.
+    pub open: Option<Dialog>,
     /// Where Start and the button below it are.
     pub start: Rect,
 }
@@ -42,12 +43,12 @@ pub fn show(ui: &mut egui::Ui, s: &mut Shared, pos: f64) -> Output {
     }
     // Below it: trying the messages out, or help while they're going out.
     let below = Rect::from_min_size(start.left_bottom() + Vec2::new(0.0, 8.0), Vec2::new(SIDE, 30.0));
+    let mut open = None;
     if sending {
         let help = ui.put(below, Button::new("Not showing up?"));
-        theme::menu(Popup::from_toggle_button_response(&help)).width(330.0).show(|ui| {
-            ui.set_width(330.0);
-            troubleshooting(ui, &mut s.settings);
-        });
+        if help.clicked() {
+            open = Some(Dialog::Settings(Page::VrChat));
+        }
     } else {
         let label = if previewing { "Stop preview" } else { "Preview" };
         if ui.put(below, Button::new(label)).on_hover_text("Plays your messages here. Nobody else sees them.").clicked() {
@@ -65,7 +66,18 @@ pub fn show(ui: &mut egui::Ui, s: &mut Shared, pos: f64) -> Output {
         })
         .inner;
     let below = Rect::from_min_size(right.left_bottom() + Vec2::new(0.0, 8.0), Vec2::new(SIDE, 30.0));
-    update_button(ui, below);
+    let extensions = ui
+        .scope_builder(UiBuilder::new().max_rect(below).layout(Layout::right_to_left(Align::Center)), |ui| {
+            ui.add(Button::new("Extensions").min_size(Vec2::new(0.0, 30.0)))
+        })
+        .inner
+        .on_hover_text("Turn live info on and off, and add your own");
+    if settings.clicked() {
+        open = Some(Dialog::Settings(Page::Messages));
+    } else if extensions.clicked() {
+        open = Some(Dialog::Extensions(None));
+    }
+    update_button(ui, below.translate(Vec2::new(0.0, 38.0)));
 
     let (caption, color) = if let Some(err) = error {
         (format!("Can't send: {err}"), theme::WARN)
@@ -81,7 +93,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Shared, pos: f64) -> Output {
         Pos2::new(inner.max.x - SIDE - 10.0, rect.max.y),
     );
     bubble(ui, middle, &template::render_layers(&s.project.texts_at(pos)), &caption, color);
-    Output { settings, start: start.union(below) }
+    Output { open, start: start.union(below) }
 }
 
 /// What to try when the bubble doesn't show up in VRChat. The app can't tell by itself, since VRChat never answers.
@@ -90,7 +102,7 @@ pub fn troubleshooting(ui: &mut egui::Ui, set: &mut Settings) {
         ("Turn on OSC in VRChat", "Open the Action Menu, then Options, OSC, Enabled."),
         ("Already on?", "Turn OSC off and on again in the same menu."),
         ("Using another chatbox app?", "Close it. Only one can write to your chatbox at a time."),
-        ("VRChat runs on another device, like a Quest?", "Put that device's IP address under Settings, Advanced."),
+        ("VRChat runs on another device, like a Quest?", "Put that device's IP address under Connection below."),
     ];
     for (title, text) in steps {
         theme::paragraph(ui, RichText::new(title).font(theme::medium(14.0)));
@@ -108,7 +120,7 @@ pub fn troubleshooting(ui: &mut egui::Ui, set: &mut Settings) {
     }
 }
 
-/// Shown below the settings button while there is a newer version.
+/// Shown below the other buttons while there is a newer version.
 fn update_button(ui: &mut egui::Ui, rect: Rect) {
     use update::Install;
     let update::Status::Available(release) = update::status() else { return };
@@ -190,12 +202,11 @@ fn bubble(ui: &egui::Ui, area: Rect, text: &str, caption: &str, caption_color: C
 
 /// Address and timing. Most people never need these.
 pub fn connection_settings(ui: &mut egui::Ui, set: &mut Settings) {
-    ui.horizontal(|ui| {
-        ui.label("Address");
-        ui.add(egui::TextEdit::singleline(&mut set.host).desired_width(f32::INFINITY))
-            .on_hover_text("The device VRChat runs on. 127.0.0.1 is this computer.");
-    });
     egui::Grid::new("connection").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+        ui.label("Address");
+        ui.add(egui::TextEdit::singleline(&mut set.host).desired_width(200.0))
+            .on_hover_text("The device VRChat runs on. 127.0.0.1 is this computer.");
+        ui.end_row();
         ui.label("Port");
         ui.add(DragValue::new(&mut set.port).range(1..=65535)).on_hover_text("VRChat listens on 9000.");
         ui.end_row();
@@ -234,7 +245,7 @@ pub fn update_settings(ui: &mut egui::Ui, set: &mut Settings) {
     if ui.add_enabled(status != Status::Checking, Button::new("Check now")).clicked() {
         update::check_now();
     }
-    if ui.checkbox(&mut set.check_updates, "Check for updates automatically").changed() {
+    if ui.add(theme::Switch::new(&mut set.check_updates, "Check for updates automatically")).changed() {
         update::set_automatic(set.check_updates);
     }
     ui.hyperlink_to("Releases on GitHub", update::RELEASES_PAGE);

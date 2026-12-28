@@ -4,6 +4,7 @@
 //! needed at build time or without VR. Never starts a runtime. Each one gets its own thread, as
 //! connecting can block; `template::lookup` only reads the latest value.
 
+use crate::{extensions, template::Source};
 use libloading::Library;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -46,11 +47,19 @@ pub fn spawn() {
     watch("monado", Slot::Monado, monado::session);
 }
 
+fn enabled() -> bool {
+    extensions::on(Source::Headset)
+}
+
 fn watch(name: &str, slot: Slot, session: fn() -> Result<()>) {
     std::thread::Builder::new()
         .name(name.into())
         .spawn(move || {
             loop {
+                if !enabled() {
+                    std::thread::sleep(Duration::from_millis(500));
+                    continue;
+                }
                 // Failing is normal: the runtime just isn't running.
                 let _ = session();
                 set(slot, None);
@@ -202,6 +211,9 @@ mod openvr {
                 let known = no_charge == 0 && (provides || no_flag != 0);
                 set(Slot::SteamVr, Some(Headset { runtime: "SteamVR", battery: percent(charge).filter(|_| known) }));
                 std::thread::sleep(POLL);
+                if !enabled() {
+                    return Ok(());
+                }
             }
         }
     }
@@ -291,6 +303,9 @@ mod monado {
                     return Ok(());
                 }
                 std::thread::sleep(POLL);
+                if !enabled() {
+                    return Ok(());
+                }
             }
         }
     }

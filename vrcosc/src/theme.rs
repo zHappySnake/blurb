@@ -32,6 +32,7 @@ pub fn source(s: Source) -> Color32 {
         Source::Trackers => Color32::from_rgb(0xD0, 0xA8, 0xDC),
         Source::Headset => Color32::from_rgb(0xA9, 0xB0, 0xF0),
         Source::Computer => Color32::from_rgb(0x7F, 0xCB, 0xC4),
+        Source::Custom(_) => Color32::from_rgb(0xEC, 0x9F, 0xC6),
     }
 }
 
@@ -100,6 +101,62 @@ pub fn install(ctx: &egui::Context) {
             state.expansion = 0.0;
         }
     });
+}
+
+/// A switch with a label after it. Clicking either one flips it.
+pub struct Switch<'a> {
+    on: &'a mut bool,
+    label: egui::WidgetText,
+    /// What screen readers say, when there's no label to read.
+    name: String,
+}
+
+impl<'a> Switch<'a> {
+    pub fn new(on: &'a mut bool, label: impl Into<egui::WidgetText>) -> Self {
+        let label = label.into();
+        Self { on, name: label.text().to_owned(), label }
+    }
+
+    /// Without a visible label, for when it's right next to what it's about.
+    pub fn bare(on: &'a mut bool, name: &str) -> Self {
+        Self { on, label: "".into(), name: name.to_owned() }
+    }
+}
+
+impl egui::Widget for Switch<'_> {
+    fn ui(self, ui: &mut egui::Ui) -> egui::Response {
+        const TRACK: Vec2 = Vec2::new(32.0, 18.0);
+        const GAP: f32 = 10.0;
+        let room = (ui.available_width() - TRACK.x - GAP).max(20.0);
+        let label = (!self.label.is_empty()).then(|| self.label.into_galley(ui, None, room, TextStyle::Body));
+        let text = label.as_ref().map_or(Vec2::ZERO, |l| l.size() + Vec2::new(GAP, 0.0));
+        let size = Vec2::new(TRACK.x + text.x, TRACK.y.max(text.y).max(ui.spacing().interact_size.y));
+        let (rect, mut response) = ui.allocate_exact_size(size, egui::Sense::click());
+        if response.clicked() {
+            *self.on = !*self.on;
+            response.mark_changed();
+        }
+        let on = *self.on;
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), on, &self.name));
+
+        let slide = ui.ctx().animate_bool_responsive(response.id, on);
+        let hovered = response.hovered();
+        let off = if hovered { mix(RAISED_HOVER, MUTED, 0.3) } else { RAISED_HOVER };
+        let track = egui::Align2::LEFT_CENTER.anchor_size(rect.left_center(), TRACK);
+        let radius = TRACK.y / 2.0;
+        let painter = ui.painter();
+        painter.rect_filled(track, radius, mix(off, if hovered { mix(SKY, Color32::WHITE, 0.2) } else { SKY }, slide));
+        let x = egui::lerp(track.min.x + radius..=track.max.x - radius, slide);
+        painter.circle_filled(egui::pos2(x, track.center().y), radius - 3.0, mix(TEXT, WELL, slide));
+        if response.has_focus() {
+            painter.rect_stroke(track.expand(2.0), radius + 2.0, Stroke::new(1.5, TEXT), egui::StrokeKind::Outside);
+        }
+        if let Some(label) = label {
+            let at = egui::pos2(track.max.x + GAP, rect.center().y - label.size().y / 2.0);
+            painter.galley(at, label, TEXT);
+        }
+        response
+    }
 }
 
 /// A flat, full-width menu line. Closes the menu when clicked.

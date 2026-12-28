@@ -1,16 +1,27 @@
 //! Main window: puts the preview, messages, editor and settings together, plus shortcuts, undo and autosave.
 
+use crate::dialog::{self, Dialog, Page};
 use crate::editor::{self, Editor};
 use crate::messages::{self, Messages};
 use crate::model::{Clip, MIN_LENGTH, Project, SaveFile, Shared};
-use crate::palette::Palette;
+use crate::palette::{self, Palette};
+use crate::template::Source;
 use crate::timeline::{NEW_CLIP_LEN, Timeline};
 use crate::tour::{self, Places, Progress, Tour};
-use crate::{heart, palette, stage, template, theme, update, weather};
+use crate::{extension_menu, extensions, heart, music, piece_editor, stage, template, theme, update, weather};
 use eframe::egui::{self, Align2, Area, Frame, Margin, Order, Popup, util::undoer::Undoer};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+const KEYS: [(&str, &str); 6] = [
+    ("Space", "Start sending, or stop"),
+    ("Home", "Back to the start"),
+    ("Delete", "Delete the message"),
+    ("Ctrl+D", "Duplicate it"),
+    ("Ctrl+Z", "Undo"),
+    ("Ctrl+Shift+Z", "Redo"),
+];
 
 /// How long the note after deleting a message stays.
 const DELETED_NOTE: Duration = Duration::from_secs(8);
@@ -29,6 +40,10 @@ pub struct App {
     last_save_check: Instant,
     editor: Editor,
     palette: Palette,
+    extension_menu: extension_menu::Menu,
+    dialog: Option<Dialog>,
+    /// What the dialog about a piece of a message is editing.
+    piece: Option<piece_editor::Editor>,
     history: Undoer<Project>,
     tour: Tour,
     /// Location text and when it last changed, so typing doesn't geocode every prefix.
@@ -69,6 +84,9 @@ impl App {
             last_save_check: Instant::now(),
             editor: Editor::default(),
             palette: Palette::default(),
+            extension_menu: extension_menu::Menu::default(),
+            dialog: None,
+            piece: None,
             history: Undoer::default(),
             tour,
             weather_edit: (String::new(), Instant::now()),
@@ -98,23 +116,150 @@ impl App {
 }
 
 impl App {
-    /// Everything that isn't needed all the time.
-    fn settings(&mut self, ui: &mut egui::Ui, s: &mut Shared) {
-        self.undo_items(ui, &mut s.project);
-        ui.separator();
-        ui.checkbox(&mut s.settings.notify_sound, "Play VRChat's sound for each message");
-        let mut timeline = s.settings.timeline;
-        if ui
-            .checkbox(&mut timeline, "Use the timeline")
-            .on_hover_text("For messages that overlap, pauses and exact times. The simple list is enough for most.")
-            .changed()
-        {
-            if timeline || s.project.is_list() {
-                s.settings.timeline = timeline;
-                self.ask_line_up = false;
+    fn open(&mut self, dialog: Dialog) {
+        match dialog {
+            Dialog::LiveInfo => self.palette.open(),
+            Dialog::Extensions(Some(source)) => self.extension_menu.selected = source,
+            _ => {}
+        }
+        self.ask_line_up = false;
+        self.dialog = Some(dialog);
+    }
+
+    fn show_dialog(&mut self, ctx: &egui::Context, s: &mut Shared) {
+        let Some(dialog) = self.dialog else { return };
+        if dialog == Dialog::Piece {
+            let Some(mut piece) = self.piece.take() else {
+                self.dialog = None;
+                return;
+            };
+            let title = piece.title();
+            let (next, closed) = dialog::small(ctx, &title, |ui| piece.show(ui, &mut s.settings));
+            if closed {
+                piece.finish(&mut s.project);
+                self.dialog = next;
+                ctx.request_repaint();
             } else {
-                self.ask_line_up = true;
+                self.piece = Some(piece);
             }
+            return;
+        }
+        let (next, closed) = match dialog {
+            Dialog::Piece => return,
+            Dialog::Settings(page) => dialog::show(ctx, "Settings", |ui| self.settings(ui, s, page)),
+            Dialog::Extensions(_) => dialog::show(ctx, "Extensions", |ui| {
+                self.extension_menu.show(ui, &mut s.settings).or(Some(dialog))
+            }),
+            Dialog::LiveInfo => dialog::show(ctx, "Add live info", |ui| match self.palette.live(ui, &mut s.settings) {
+                Some(palette::Picked::Text(text)) => {
+                    if let Some(id) = self.timeline.selected {
+                        self.editor.insert(&mut s.project, id, &text);
+                    }
+                    None
+                }
+                Some(palette::Picked::Extensions) => Some(Dialog::Extensions(None)),
+                Some(palette::Picked::Settings(source)) => Some(Dialog::Settings(Page::Extension(source))),
+                None => Some(dialog),
+            }),
+        };
+        self.dialog = next.filter(|_| !closed);
+        if self.dialog != Some(dialog) {
+            // What's behind it may look different now.
+            ctx.request_repaint();
+        }
+    }
+
+    /// Returns the page to show next, or `None` to close.
+    fn settings(&mut self, ui: &mut egui::Ui, s: &mut Shared, page: Page) -> Option<Dialog> {
+        let mut next = None;
+        let mut stay = true;
+        let custom = extensions::loaded().into_iter().map(|e| Source::Custom(e.id));
+        let own: Vec<_> = Source::ALL.into_iter().chain(custom).filter(|&x| s.settings.uses(x) && palette::has_settings(x)).collect();
+        // It may have been removed or turned off.
+        let page = match page {
+            Page::Extension(source) if !own.contains(&source) => Page::Messages,
+            page => page,
+        };
+        let (page, ()) = dialog::columns(
+            ui,
+            0.0,
+            |page: &Page| egui::Id::unique(("settings", page.label())),
+            |ui| {
+                let mut chosen = page;
+                for p in Page::ALL {
+                    if dialog::choice(ui, p == page, p.label(), theme::TEXT) {
+                        chosen = p;
+                    }
+                }
+                if !own.is_empty() {
+                    ui.add_space(10.0);
+                    dialog::heading(ui, "Extensions");
+                }
+                for &source in &own {
+                    let p = Page::Extension(source);
+                    if dialog::choice(ui, p == page, p.label(), theme::source(source)) {
+                        chosen = p;
+                    }
+                }
+                chosen
+            },
+            |ui, page| match page {
+                Page::Messages => self.message_settings(ui, s),
+                Page::VrChat => {
+                    dialog::heading(ui, "Nothing showing up in VRChat?");
+                    stage::troubleshooting(ui, &mut s.settings);
+                    ui.add_space(10.0);
+                    dialog::heading(ui, "Connection");
+                    stage::connection_settings(ui, &mut s.settings);
+                }
+                &Page::Extension(source) => {
+                    ui.label(egui::RichText::new(source.label()).font(theme::medium(17.0)).color(theme::source(source)));
+                    ui.add_space(4.0);
+                    ui.push_id(source.label(), |ui| palette::setup(ui, source, &mut s.settings, &mut self.palette));
+                    ui.add_space(10.0);
+                    if ui.link("What it can show").clicked() {
+                        next = Some(source);
+                    }
+                }
+                Page::Updates => stage::update_settings(ui, &mut s.settings),
+                Page::Help => {
+                    if ui.button("Show the welcome tour").clicked() {
+                        self.tour.start();
+                        stay = false;
+                    }
+                    ui.add_space(10.0);
+                    dialog::heading(ui, "Keys");
+                    egui::Grid::new("keys").num_columns(2).spacing([24.0, 6.0]).show(ui, |ui| {
+                        for (key, does) in KEYS {
+                            ui.label(egui::RichText::new(key).color(theme::MUTED));
+                            ui.label(does);
+                            ui.end_row();
+                        }
+                    });
+                }
+            },
+        );
+        if let Some(source) = next {
+            self.extension_menu.selected = source;
+            return Some(Dialog::Extensions(Some(source)));
+        }
+        stay.then_some(Dialog::Settings(page))
+    }
+
+    fn message_settings(&mut self, ui: &mut egui::Ui, s: &mut Shared) {
+        dialog::heading(ui, "How to arrange them");
+        let list = ui.radio(!s.settings.timeline, "List: one after another");
+        theme::paragraph(ui, egui::RichText::new("Enough for most.").small().color(theme::MUTED));
+        ui.add_space(2.0);
+        let timeline = ui.radio(s.settings.timeline, "Timeline: free placement");
+        theme::paragraph(ui, egui::RichText::new("For messages that overlap, pauses and exact times.").small().color(theme::MUTED));
+        if timeline.clicked() {
+            s.settings.timeline = true;
+            self.ask_line_up = false;
+        } else if list.clicked() && s.settings.timeline {
+            // Only asks when the list can't show everything.
+            self.ask_line_up = !s.project.is_list();
+            s.settings.timeline = self.ask_line_up;
         }
         if self.ask_line_up {
             let question = "The list plays messages one after another. Pauses go away, and messages that overlap take turns instead.";
@@ -131,15 +276,9 @@ impl App {
                 }
             });
         }
-        ui.separator();
-        ui.collapsing("What I use", |ui| palette::choices(ui, &mut s.settings));
-        ui.collapsing("Not showing up in VRChat?", |ui| stage::troubleshooting(ui, &mut s.settings));
-        ui.collapsing("Updates", |ui| stage::update_settings(ui, &mut s.settings));
-        ui.collapsing("Advanced", |ui| stage::connection_settings(ui, &mut s.settings));
-        ui.separator();
-        if theme::menu_item(ui, true, "Show the welcome tour", "") {
-            self.tour.start();
-        }
+        ui.add_space(10.0);
+        dialog::heading(ui, "Sound");
+        ui.add(theme::Switch::new(&mut s.settings.notify_sound, "Play VRChat's sound for each message"));
     }
 
     fn undo_items(&mut self, ui: &mut egui::Ui, project: &mut Project) {
@@ -180,6 +319,13 @@ impl App {
             if !self.timeline.fit && ui.button("Show everything").clicked() {
                 self.timeline.fit = true;
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                match messages::undo_buttons(ui, (self.history.has_undo(project), self.history.has_redo(project))) {
+                    Some(messages::Action::Undo) => self.undo(project),
+                    Some(_) => self.redo(project),
+                    None => {}
+                }
+            });
         });
     }
 
@@ -188,6 +334,8 @@ impl App {
         let project = &mut s.project;
         match action {
             Action::Add => self.add(project, 0.0, false),
+            Action::Undo => self.undo(project),
+            Action::Redo => self.redo(project),
             Action::Select(id) => {
                 self.timeline.selected = Some(id);
                 self.editor.focus = true;
@@ -235,16 +383,23 @@ impl App {
         }
     }
 
-    fn act(&mut self, ctx: &egui::Context, project: &mut Project, action: Option<editor::Action>) {
+    fn act(&mut self, project: &mut Project, action: Option<editor::Action>) {
         match action {
             Some(editor::Action::Delete) => self.delete(project, true),
             Some(editor::Action::Duplicate) => self.duplicate(project, true),
-            Some(editor::Action::Optional) => {
-                if let Some(id) = self.timeline.selected {
-                    self.editor.make_optional(ctx, project, id);
-                }
-            }
+            Some(editor::Action::Edit(target)) => self.edit_piece(project, target),
+            Some(editor::Action::LiveInfo) => self.open(Dialog::LiveInfo),
+            // Straight to what there is to fill in.
+            Some(editor::Action::SetUp(source)) if palette::has_settings(source) => self.open(Dialog::Settings(Page::Extension(source))),
+            Some(editor::Action::SetUp(source)) => self.open(Dialog::Extensions(Some(source))),
             None => {}
+        }
+    }
+
+    fn edit_piece(&mut self, project: &Project, target: piece_editor::Target) {
+        self.piece = self.timeline.selected.and_then(|id| piece_editor::Editor::open(project, id, target));
+        if self.piece.is_some() {
+            self.open(Dialog::Piece);
         }
     }
 
@@ -333,14 +488,16 @@ impl eframe::App for App {
         s.settings.timeline |= !s.project.is_list();
         let timeline_view = s.settings.timeline;
 
-        heart::set_enabled(s.settings.uses(template::Source::Heart));
+        heart::set_enabled(s.settings.uses(Source::Heart));
 
         let touring = self.tour.running();
         self.tour.keys(&ctx);
 
         // ---- Keyboard shortcuts (only when not typing) ----
-        if !touring && !ctx.egui_wants_keyboard_input() {
-            let command = |key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, key));
+        let command = |key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, key));
+        let shortcuts = !touring && self.dialog.is_none();
+        // Each text in a message only knows its own changes, so undo is for the whole message there too.
+        if shortcuts && (!ctx.egui_wants_keyboard_input() || self.editor.typing(&ctx)) {
             let redo = ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z));
             if redo || command(egui::Key::Y) {
                 self.redo(&mut s.project);
@@ -348,6 +505,8 @@ impl eframe::App for App {
             if command(egui::Key::Z) {
                 self.undo(&mut s.project);
             }
+        }
+        if shortcuts && !ctx.egui_wants_keyboard_input() {
             if command(egui::Key::D) {
                 self.duplicate(&mut s.project, timeline_view);
             }
@@ -370,12 +529,8 @@ impl eframe::App for App {
         let stage = if timeline_view { (height * 0.33).clamp(150.0, 300.0) } else { (height * 0.32).clamp(150.0, 280.0) };
         let stage = egui::Panel::top("stage").exact_size(stage).frame(Frame::new()).show_separator_line(false);
         let stage = stage.show(ui, |ui| stage::show(ui, s, pos)).inner;
-        let menu = theme::menu(Popup::from_toggle_button_response(&stage.settings));
-        // Scrolls when a small window can't fit all of it.
-        let fits = ctx.content_rect().height() - 70.0;
-        let scroll = egui::ScrollArea::vertical().max_height(fits);
-        if menu.show(|ui| scroll.show(ui, |ui| self.settings(ui, s))).is_none() {
-            self.ask_line_up = false;
+        if let Some(dialog) = stage.open {
+            self.open(dialog);
         }
 
         // ---- The messages ----
@@ -392,7 +547,7 @@ impl eframe::App for App {
                 theme::menu(Popup::context_menu(&out.response)).show(|ui| match self.timeline.menu_clip {
                     Some(id) => {
                         let action = editor::options(ui, &mut s.project, id);
-                        self.act(&ctx, &mut s.project, action);
+                        self.act(&mut s.project, action);
                     }
                     None => self.loop_items(ui, s, pos),
                 });
@@ -402,8 +557,9 @@ impl eframe::App for App {
             let room = ui.available_height();
             let list = (messages::full_height(s.project.clips.len()) + 10.0).min((room - 184.0).min(room * 0.6)).max(96.0);
             egui::Panel::top("messages").exact_size(list).frame(frame).show_separator_line(false).show(ui, |ui| {
+                let can = (self.history.has_undo(&s.project), self.history.has_redo(&s.project));
                 let playhead = s.playback.playing.then_some(pos);
-                if let Some(action) = self.messages.show(ui, &s.project, self.timeline.selected, playhead) {
+                if let Some(action) = self.messages.show(ui, &s.project, self.timeline.selected, playhead, can) {
                     self.list_action(s, action);
                 }
             });
@@ -434,12 +590,16 @@ impl eframe::App for App {
             let number = if timeline_view { None } else { s.project.index(id).map(|i| i + 1) };
             let on_stage = template::render_layers(&s.project.texts_at(pos));
             let action = self.editor.show(ui, &mut s.project, &mut s.settings, &mut self.palette, id, number, &on_stage);
-            self.act(&ctx, &mut s.project, action);
+            self.act(&mut s.project, action);
             if timeline_view {
                 s.project.sort();
             }
         });
         self.deleted_note(&ctx, &mut s.project);
+        self.show_dialog(&ctx, s);
+        // After everything that changes the settings.
+        music::configure(s.settings.music_player, &s.settings.music_symbols);
+        extensions::configure(&s.settings);
 
         // Without the empty space at the bottom.
         let mut text = writing.response.rect.shrink(6.0);

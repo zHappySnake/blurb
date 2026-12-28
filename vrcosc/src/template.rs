@@ -1,9 +1,13 @@
 //! `{{Variable}}` substitution and `[[optional sections]]`. Add new variables to `VARIABLES`
 //! and `lookup`.
 
+use crate::condition::Condition;
 use crate::model::{MAX_CHARS, MAX_LINES};
-use crate::{headset, heart, music, slimevr, sysstats, weather};
+use crate::{extensions, headset, heart, music, slimevr, sysstats, weather};
 use std::ops::Range;
+
+/// A custom extension's folder name. The alias keeps serde from thinking it's borrowed from the file.
+type Id = &'static str;
 
 /// Where a variable gets its data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -15,9 +19,13 @@ pub enum Source {
     Trackers,
     Headset,
     Computer,
+    /// A custom extension, by folder name. Saved in a place of its own.
+    #[serde(skip)]
+    Custom(Id),
 }
 
 impl Source {
+    /// The built-in ones.
     pub const ALL: [Self; 7] =
         [Self::Time, Self::Weather, Self::Music, Self::Heart, Self::Trackers, Self::Headset, Self::Computer];
 
@@ -30,6 +38,7 @@ impl Source {
             Self::Trackers => "Trackers",
             Self::Headset => "Headset",
             Self::Computer => "Computer",
+            Self::Custom(id) => extensions::get(id).map_or(id, |e| extensions::intern(&e.manifest.name)),
         }
     }
 
@@ -43,6 +52,7 @@ impl Source {
             Self::Trackers => "Battery and number of your SlimeVR trackers",
             Self::Headset => "Battery of your VR headset",
             Self::Computer => "How busy your computer is",
+            Self::Custom(id) => extensions::get(id).map_or("", |e| extensions::intern(&e.manifest.about)),
         }
     }
 }
@@ -55,12 +65,69 @@ pub struct VarInfo {
     pub description: &'static str,
 }
 
+/// What can be set for a variable, after a `|`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Options {
+    None,
+    Zone,
+    Place,
+    /// In characters.
+    Width,
+}
+
+impl VarInfo {
+    /// Its label, or a shorter one where that's long, for in a message.
+    pub fn short(&self) -> &'static str {
+        match self.name {
+            "Humidity" => "Humidity",
+            "TrackerBattery" => "Tracker battery",
+            "HMDBattery" => "Headset battery",
+            "CPU" => "CPU",
+            "CPUTemp" => "CPU heat",
+            "CPUName" => "CPU name",
+            "RAMUsed" => "RAM used",
+            "RAMFree" => "RAM free",
+            "RAMTotal" => "RAM size",
+            "RAMPercent" => "RAM percent",
+            "SwapUsed" => "Swap used",
+            "SwapTotal" => "Swap size",
+            "SwapPercent" => "Swap percent",
+            "GPU" => "GPU",
+            "GPUName" => "GPU name",
+            "VRAMUsed" => "VRAM used",
+            "VRAMFree" => "VRAM free",
+            "VRAMTotal" => "VRAM size",
+            "VRAMPercent" => "VRAM percent",
+            "SongElapsed" => "Song time",
+            "SongRemaining" => "Song time left",
+            "SongProgress" => "Song percent",
+            "SongBar" => "Song bar",
+            "SongStatus" => "Play/pause",
+            _ => self.label,
+        }
+    }
+
+    pub fn options(&self) -> Options {
+        match self.source {
+            Source::Time => Options::Zone,
+            Source::Weather => Options::Place,
+            _ if self.name == "SongBar" => Options::Width,
+            _ => Options::None,
+        }
+    }
+}
+
+/// Names of all time zones.
+pub fn zones() -> impl Iterator<Item = &'static str> {
+    chrono_tz::TZ_VARIANTS.iter().map(|z| z.name())
+}
+
 pub const VARIABLES: &[VarInfo] = &[
-    VarInfo { name: "Time", label: "Time", source: Source::Time, description: "Local time, 24h (14:05). Time|Europe/Berlin for another zone" },
-    VarInfo { name: "Time12", label: "Time (AM/PM)", source: Source::Time, description: "Local time, 12h (2:05 PM). Accepts |Zone too" },
-    VarInfo { name: "Date", label: "Date", source: Source::Time, description: "Local date (2026-11-29). Accepts |Zone too" },
-    VarInfo { name: "Weekday", label: "Day of the week", source: Source::Time, description: "Day of the week (Sunday). Accepts |Zone too" },
-    VarInfo { name: "Weather", label: "Weather", source: Source::Weather, description: "Conditions and temperature (Partly cloudy, 12°C). Weather|Tokyo for another place" },
+    VarInfo { name: "Time", label: "Time", source: Source::Time, description: "Local time, 24h (14:05)" },
+    VarInfo { name: "Time12", label: "Time (AM/PM)", source: Source::Time, description: "Local time, 12h (2:05 PM)" },
+    VarInfo { name: "Date", label: "Date", source: Source::Time, description: "Local date (2026-11-29)" },
+    VarInfo { name: "Weekday", label: "Day of the week", source: Source::Time, description: "Day of the week (Sunday)" },
+    VarInfo { name: "Weather", label: "Weather", source: Source::Weather, description: "Conditions and temperature (Partly cloudy, 12°C)" },
     VarInfo { name: "WeatherIcon", label: "Weather emoji", source: Source::Weather, description: "Weather emoji (⛅)" },
     VarInfo { name: "Condition", label: "Conditions", source: Source::Weather, description: "Weather conditions (Partly cloudy)" },
     VarInfo { name: "Temp", label: "Temperature", source: Source::Weather, description: "Temperature (12°C)" },
@@ -102,9 +169,33 @@ pub const VARIABLES: &[VarInfo] = &[
     VarInfo { name: "SongLength", label: "Song length", source: Source::Music, description: "Song length (3:45)" },
     VarInfo { name: "SongRemaining", label: "Time left in the song", source: Source::Music, description: "Time left (2:22)" },
     VarInfo { name: "SongProgress", label: "Song progress in %", source: Source::Music, description: "Progress in % (37)" },
-    VarInfo { name: "SongBar", label: "Song progress bar", source: Source::Music, description: "Progress bar (━━━●──────). SongBar|20 for a longer one" },
-    VarInfo { name: "SongStatus", label: "Play or pause symbol", source: Source::Music, description: "▶ when playing, ⏸ when paused" },
+    VarInfo { name: "SongBar", label: "Song progress bar", source: Source::Music, description: "Progress bar (━━━●──────). Its symbols are in the Music settings" },
+    VarInfo { name: "SongStatus", label: "Play or pause symbol", source: Source::Music, description: "▶ when playing, ⏸ when paused, or your own from the Music settings" },
 ];
+
+pub fn built_in(name: &str) -> Option<&'static VarInfo> {
+    VARIABLES.iter().find(|v| v.name == name)
+}
+
+/// Any variable there is, also when its extension is off.
+pub fn find(name: &str) -> Option<&'static VarInfo> {
+    built_in(name).or_else(|| extensions::find_variable(name))
+}
+
+/// All variables of a source, also when it's off.
+pub fn of_source(source: Source) -> Vec<&'static VarInfo> {
+    match source {
+        Source::Custom(id) => extensions::get(id).map(|e| e.variables.clone()).unwrap_or_default(),
+        _ => VARIABLES.iter().filter(|v| v.source == source).collect(),
+    }
+}
+
+/// The variables to pick from. Custom extensions have to be turned on in their menu first, where it says what they
+/// connect to; the built-in ones are also turned on by picking.
+pub fn variables() -> Vec<&'static VarInfo> {
+    let custom = extensions::loaded().into_iter().filter(|e| extensions::on(Source::Custom(e.id)));
+    VARIABLES.iter().chain(custom.flat_map(|e| e.variables.clone())).collect()
+}
 
 /// Shown for a stat the system doesn't report (no GPU, no temperature sensor, ...).
 const NA: &str = "N/A";
@@ -117,6 +208,13 @@ fn lookup(expr: &str) -> Option<String> {
         Some((n, a)) => (n.trim(), Some(a.trim())),
         None => (expr, None),
     };
+    let source = find(name)?.source;
+    if !extensions::on(source) {
+        return Some(String::new());
+    }
+    if let Source::Custom(id) = source {
+        return arg.is_none().then(|| extensions::value(id, name).unwrap_or_else(|| LOADING.into()));
+    }
     match name {
         "Time" | "Time12" | "Date" | "Weekday" => {
             let fmt = match name {
@@ -139,7 +237,7 @@ fn lookup(expr: &str) -> Option<String> {
                 None => 10,
                 Some(a) => a.parse::<usize>().ok().filter(|w| (2..=40).contains(w))?,
             };
-            Some(music::song().and_then(|s| Some(progress_bar(s.position_ms()?, s.update.duration_ms?, width))).unwrap_or_default())
+            Some(music::song().and_then(|s| Some(music::symbols().bar(s.position_ms()?, s.update.duration_ms?, width))).unwrap_or_default())
         }
         "Weather" | "WeatherIcon" | "Condition" | "Temp" | "FeelsLike" | "TempHigh" | "TempLow" | "Humidity"
         | "Wind" | "Sunrise" | "Sunset" | "WeatherPlace" => Some(weather_var(name, arg)),
@@ -162,6 +260,11 @@ pub fn value(expr: &str) -> Option<String> {
     lookup(expr).filter(|v| has_data(v))
 }
 
+/// Whether `Name` or `Name|arg` is something that can be filled in.
+pub fn exists(expr: &str) -> bool {
+    lookup(expr).is_some()
+}
+
 /// The sources of the variables in a text, each once.
 pub fn sources(template: &str) -> Vec<Source> {
     let mut out = Vec::new();
@@ -171,6 +274,17 @@ pub fn sources(template: &str) -> Vec<Source> {
         {
             out.push(source);
         }
+    }
+    // What decides whether something hides is needed too.
+    let mut rest = template;
+    while let Some((_, section, after)) = next_section(rest) {
+        let looked_at = Condition::split(section).0.and_then(|c| find(c.expr.split('|').next()?.trim()));
+        if let Some(v) = looked_at
+            && !out.contains(&v.source)
+        {
+            out.push(v.source);
+        }
+        rest = after;
     }
     out
 }
@@ -182,7 +296,7 @@ pub enum Token {
     Variable(Source),
     /// `{{Something}}` that isn't a variable and will be sent as written.
     Unknown,
-    /// The `[[` or `]]` around an optional section.
+    /// The `[[`, with a condition if there is one, or `]]` around an optional section.
     Bracket,
 }
 
@@ -192,8 +306,10 @@ pub fn tokens(template: &str) -> Vec<(Range<usize>, Token)> {
     let mut at = 0;
     while let Some((before, section, after)) = next_section(&template[at..]) {
         let open = at + before.len();
-        let inner = open + 2..open + 2 + section.len();
-        let bracket = if render_variables(section).has_variable { Token::Bracket } else { Token::Text };
+        let (condition, text) = Condition::split(section);
+        let end = open + 2 + section.len();
+        let inner = end - text.len()..end;
+        let bracket = if condition.is_some() || render_variables(text).has_variable { Token::Bracket } else { Token::Text };
         variable_tokens(template, at..open, &mut out);
         out.push((open..inner.start, bracket));
         variable_tokens(template, inner.clone(), &mut out);
@@ -213,7 +329,7 @@ fn variable_tokens(template: &str, range: Range<usize>, out: &mut Vec<(Range<usi
         }
         let expr = template[open + 2..close - 2].trim();
         let name = expr.split('|').next().unwrap_or(expr).trim();
-        let known = VARIABLES.iter().find(|v| v.name == name).filter(|_| lookup(expr).is_some());
+        let known = find(name).filter(|_| lookup(expr).is_some());
         out.push((open..close, known.map_or(Token::Unknown, |v| Token::Variable(v.source))));
         at = close;
     }
@@ -288,7 +404,7 @@ fn song_var(name: &str) -> Option<String> {
         "SongLength" => opt(u.duration_ms.map(fmt_ms)),
         "SongRemaining" => opt(pos.zip(u.duration_ms).map(|(p, d)| fmt_ms(d.saturating_sub(p)))),
         "SongProgress" => opt(pos.zip(u.duration_ms).map(|(p, d)| percent(p, d))),
-        _ => (if u.playing { "▶" } else { "⏸" }).into(),
+        _ => music::symbols().status(u.playing).to_owned(),
     })
 }
 
@@ -327,12 +443,6 @@ fn fmt_ms(ms: u64) -> String {
     }
 }
 
-fn progress_bar(pos: u64, dur: u64, width: usize) -> String {
-    let filled = if dur == 0 { 0 } else { ((pos as f64 / dur as f64) * (width - 1) as f64).round() as usize };
-    let filled = filled.min(width - 1);
-    format!("{}●{}", "━".repeat(filled), "─".repeat(width - 1 - filled))
-}
-
 fn non_empty(s: &str) -> String {
     if s.is_empty() { NA.into() } else { s.into() }
 }
@@ -350,7 +460,7 @@ fn fmt_duration(secs: u64) -> String {
     if d > 0 { format!("{d}d {h}h") } else if h > 0 { format!("{h}h {m}m") } else { format!("{m}m") }
 }
 
-/// Fill in variables. `[[sections]]` are left out while a variable inside has no data; a line
+/// Fill in variables. `[[sections]]` are left out while a variable inside has no data or their [`Condition`] is met; a line
 /// left blank by that is removed too.
 pub fn render(template: &str) -> String {
     let mut out = String::with_capacity(template.len());
@@ -358,13 +468,14 @@ pub fn render(template: &str) -> String {
     while let Some((before, section, after)) = next_section(rest) {
         out.push_str(&render_variables(before).text);
         rest = after;
+        let (condition, section) = Condition::split(section);
         let r = render_variables(section);
-        if !r.has_variable {
+        if condition.is_none() && !r.has_variable {
             // Not a section, just brackets (or a misspelled variable, which should stay visible).
             out.push_str("[[");
             out.push_str(&r.text);
             out.push_str("]]");
-        } else if !r.missing {
+        } else if !r.missing && !condition.is_some_and(|c| c.met()) {
             out.push_str(&r.text);
         } else {
             let line_start = out.rfind('\n').map_or(0, |i| i + 1);
@@ -408,7 +519,7 @@ pub fn hide_missing(template: &str, source: Source) -> Option<String> {
 }
 
 /// Split at the first `[[section]]` into the text before, inside and after it.
-fn next_section(template: &str) -> Option<(&str, &str, &str)> {
+pub fn next_section(template: &str) -> Option<(&str, &str, &str)> {
     let (before, rest) = template.split_once("[[")?;
     let (section, after) = rest.split_once("]]")?;
     Some((before, section, after))
@@ -470,6 +581,23 @@ mod tests {
     use crate::api;
 
     #[test]
+    fn hides_on_a_condition() {
+        // A heart rate is never there in tests, the weekday always is.
+        assert_eq!(render("a[[hide if Weekday is filled: b]]"), "a");
+        assert_eq!(render("a[[hide if Weekday is empty: b]]"), "ab");
+        assert_eq!(render("a[[hide if Heartbeat is empty:  {{Weekday}}]]"), "a");
+        assert_eq!(render("a[[hide if Heartbeat above \"5\": b]]"), "ab");
+        assert_eq!(render(&format!("a\n[[hide if Weekday is \"{}\": b]]\nc", render("{{Weekday}}"))), "a\nc");
+        // Still hides without data.
+        assert_eq!(render("a[[hide if Weekday is empty: {{Heartbeat}}]]"), "a");
+        assert_eq!(sources("[[hide if CPU above \"5\": {{Time}}]]"), [Source::Time, Source::Computer]);
+        let text = "[[hide if CPU is empty: {{Time}}]]x";
+        let tokens = tokens(text);
+        assert_eq!(tokens.iter().map(|(r, _)| &text[r.clone()]).collect::<String>(), text);
+        assert_eq!(tokens[1].1, Token::Variable(Source::Time));
+    }
+
+    #[test]
     fn keeps_unknown_and_plain_text() {
         assert_eq!(render("hi {{Nope}} there"), "hi {{Nope}} there");
         assert_eq!(render("no vars"), "no vars");
@@ -521,6 +649,16 @@ mod tests {
         assert_eq!(render("[[{{Heartbeat}}]][[{{Weekday}}]]"), day);
         // Only variables with no data hide it; outside a section nothing changes.
         assert_eq!(render("{{Heartbeat}}"), NA);
+    }
+
+    #[test]
+    fn what_is_off_has_no_data() {
+        extensions::tests::PRETEND_OFF.set(Some(Source::Time));
+        assert_eq!(render("a{{Time}}\n[[{{Weekday}}]]\n{{Heartbeat}}"), "a\nN/A");
+        // Still known, so the app can offer to turn it on.
+        assert_eq!(sources("{{Time}}"), [Source::Time]);
+        extensions::tests::PRETEND_OFF.set(None);
+        assert_ne!(render("a{{Time}}"), "a");
     }
 
     #[test]
@@ -580,9 +718,6 @@ mod tests {
         let _guard = api::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(fmt_ms(83_000), "1:23");
         assert_eq!(fmt_ms(3_723_000), "1:02:03");
-        assert_eq!(progress_bar(0, 100, 5), "●────");
-        assert_eq!(progress_bar(50, 100, 5), "━━●──");
-        assert_eq!(progress_bar(100, 100, 5), "━━━━●");
         // No song in tests: song variables are empty, unknown widths stay as written.
         assert_eq!(render("[{{CurrentSong}}]"), "[]");
         assert_eq!(render("{{SongBar|x}}"), "{{SongBar|x}}");
