@@ -76,6 +76,37 @@ pub enum Options {
 }
 
 impl VarInfo {
+    /// Its label, or a shorter one where that's long, for in a message.
+    pub fn short(&self) -> &'static str {
+        match self.name {
+            "Humidity" => "Humidity",
+            "TrackerBattery" => "Tracker battery",
+            "HMDBattery" => "Headset battery",
+            "CPU" => "CPU",
+            "CPUTemp" => "CPU heat",
+            "CPUName" => "CPU name",
+            "RAMUsed" => "RAM used",
+            "RAMFree" => "RAM free",
+            "RAMTotal" => "RAM size",
+            "RAMPercent" => "RAM percent",
+            "SwapUsed" => "Swap used",
+            "SwapTotal" => "Swap size",
+            "SwapPercent" => "Swap percent",
+            "GPU" => "GPU",
+            "GPUName" => "GPU name",
+            "VRAMUsed" => "VRAM used",
+            "VRAMFree" => "VRAM free",
+            "VRAMTotal" => "VRAM size",
+            "VRAMPercent" => "VRAM percent",
+            "SongElapsed" => "Song time",
+            "SongRemaining" => "Song time left",
+            "SongProgress" => "Song percent",
+            "SongBar" => "Song bar",
+            "SongStatus" => "Play/pause",
+            _ => self.label,
+        }
+    }
+
     pub fn options(&self) -> Options {
         match self.source {
             Source::Time => Options::Zone,

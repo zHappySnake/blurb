@@ -137,9 +137,9 @@ impl Condition {
         }
     }
 
-    /// For example "CPU usage in % is above 80".
+    /// For example "CPU is above 80".
     pub fn describe(&self) -> String {
-        let label = template::find(name(&self.expr)).map_or(name(&self.expr), |v| v.label);
+        let label = template::find(name(&self.expr)).map_or(name(&self.expr), |v| v.short());
         let test = self.test.label(&self.expr);
         if self.test.compares() { format!("{label} {test} {}", self.value.trim()) } else { format!("{label} {test}") }
     }
