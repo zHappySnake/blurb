@@ -1,23 +1,16 @@
-//! The Add live info and Emoji menus: everything that can go into a message, with its value right now. Each source's
+//! The Add live info dialog and the Emoji menu: everything that can go into a message, with its value right now. Each source's
 //! setup and connection state sits above its variables.
 
 use crate::emoji::EmojiPicker;
 use crate::model::Settings;
 use crate::template::{self, Source, VarInfo};
-use crate::{api, extension_menu, extensions, headset, heart, music, slimevr, theme, weather, ytmdesktop};
+use crate::{api, dialog, extension_menu, extensions, headset, heart, music, slimevr, theme, weather, ytmdesktop};
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, RichText, ScrollArea, Sense, TextEdit, Vec2, WidgetInfo,
+    self, Align2, Color32, CornerRadius, FontId, Id, Pos2, Rect, RichText, Sense, TextEdit, Vec2, WidgetInfo,
     Role, text::LayoutJob,
 };
 
 const ROW_H: f32 = 27.0;
-
-#[derive(Clone, Copy, PartialEq)]
-enum Tab {
-    Source(Source),
-    /// Choosing which of the others to show.
-    More,
-}
 
 /// Shown only after "Show all", so the usual ones are easy to find.
 const RARE: [&str; 28] = [
@@ -27,17 +20,26 @@ const RARE: [&str; 28] = [
 ];
 
 pub struct Palette {
-    tab: Tab,
+    source: Source,
     show_all: bool,
     search: String,
+    /// Give the search field keyboard focus on the next frame.
+    focus: bool,
     emoji: EmojiPicker,
     emoji_search: String,
 }
 
 impl Default for Palette {
     fn default() -> Self {
-        Self { tab: Tab::Source(Source::Time), show_all: false, search: String::new(), emoji: EmojiPicker::default(), emoji_search: String::new() }
+        Self { source: Source::Time, show_all: false, search: String::new(), focus: false, emoji: EmojiPicker::default(), emoji_search: String::new() }
     }
+}
+
+pub enum Picked {
+    /// To insert into the message.
+    Text(String),
+    /// They want to turn on something else.
+    Extensions,
 }
 
 /// Connection state of a source: a line of text and its colour.
@@ -89,87 +91,86 @@ fn status(source: Source) -> Option<(String, Color32)> {
 }
 
 impl Palette {
-    pub fn open(&mut self, source: Source) {
+    /// Call when the dialog opens.
+    pub fn open(&mut self) {
         self.search.clear();
-        self.tab = Tab::Source(source);
+        self.focus = true;
     }
 
-    /// Live info. Returns the text to insert, if something was clicked.
-    pub fn live(&mut self, ui: &mut egui::Ui, settings: &mut Settings) -> Option<String> {
-        ui.add(TextEdit::singleline(&mut self.search).hint_text("Search, for example: song").desired_width(f32::INFINITY));
-        ui.add_space(2.0);
+    /// Live info: the extensions that are on, and what the chosen one has.
+    pub fn live(&mut self, ui: &mut egui::Ui, settings: &mut Settings) -> Option<Picked> {
+        let field = TextEdit::singleline(&mut self.search).hint_text("Search, for example: song").desired_width(f32::INFINITY);
+        let field = ui.add(field.margin(egui::Margin::symmetric(10, 6)));
+        if std::mem::take(&mut self.focus) {
+            field.request_focus();
+        }
+        ui.add_space(6.0);
 
-        let picked = self.pick(ui, settings)?;
-        // Search finds everything, so picking something is also a way to start using it.
-        settings.set_uses(picked.source, true);
-        self.open(picked.source);
-        Some(format!("{{{{{}}}}}", picked.name))
-    }
-
-    fn pick(&mut self, ui: &mut egui::Ui, settings: &mut Settings) -> Option<&'static VarInfo> {
         let query = self.search.trim().to_lowercase();
-        if !query.is_empty() {
-            let has = |text: &str| text.to_lowercase().contains(&query);
-            let found: Vec<_> = template::variables().into_iter().filter(|v| has(v.name) || has(v.label) || has(v.description)).collect();
-            if found.is_empty() {
-                ui.label(RichText::new("Nothing with that name.").small().color(theme::MUTED));
-            }
-            return list(ui, "found", found.into_iter());
+        let custom = extensions::loaded().into_iter().map(|e| Source::Custom(e.id));
+        let used: Vec<_> = Source::ALL.into_iter().chain(custom).filter(|&s| settings.uses(s)).collect();
+        if !used.contains(&self.source) {
+            self.source = used.first().copied().unwrap_or(Source::Time);
         }
-
-        let custom = extensions::loaded().into_iter().filter(|e| e.problem.is_none()).map(|e| Source::Custom(e.id));
-        let all: Vec<_> = Source::ALL.into_iter().chain(custom).collect();
-        let used: Vec<_> = all.iter().copied().filter(|&s| settings.uses(s)).collect();
-        if let Tab::Source(s) = self.tab
-            && !used.contains(&s)
-        {
-            self.tab = used.first().map_or(Tab::More, |&s| Tab::Source(s));
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(2.0, 2.0);
-            let more = (used.len() < all.len() || self.tab == Tab::More).then_some(Tab::More);
-            for tab in used.into_iter().map(Tab::Source).chain(more) {
-                let (label, color) = match tab {
-                    Tab::More => ("More…", theme::TEXT),
-                    Tab::Source(s) => (s.label(), theme::source(s)),
-                };
-                let on = self.tab == tab;
-                let text = RichText::new(label).color(if on { theme::WELL } else { color });
-                let button = egui::Button::new(text).fill(if on { color } else { Color32::TRANSPARENT });
-                if ui.add(button).clicked() {
-                    self.tab = tab;
-                }
-            }
-        });
-        ui.add_space(4.0);
-
-        match self.tab {
-            Tab::More => {
-                ScrollArea::vertical().id_salt("more").auto_shrink([false, false]).show(ui, |ui| {
-                    extension_menu::built_in(ui, settings);
-                    extension_menu::custom(ui, settings);
-                });
-                None
-            }
-            Tab::Source(source) => {
-                setup(ui, source, settings);
-                let rare = |v: &VarInfo| RARE.contains(&v.name);
-                let variables = template::variables();
-                let all = || variables.iter().copied().filter(move |v| v.source == source);
-                let show_all = &mut self.show_all;
-                ScrollArea::vertical().id_salt(source.label()).auto_shrink([false, false]).show(ui, |ui| {
-                    let picked = rows(ui, all().filter(|v| *show_all || !rare(v)));
-                    if all().any(rare) {
-                        ui.add_space(6.0);
-                        if ui.button(if *show_all { "Show fewer" } else { "Show all" }).clicked() {
-                            *show_all = !*show_all;
-                        }
+        let current = self.source;
+        let show_all = &mut self.show_all;
+        let mut more = false;
+        let (clicked, picked) = dialog::columns(
+            ui,
+            0.0,
+            |s: &Option<Source>| Id::unique(("live", s.unwrap_or(current).label(), query.is_empty())),
+            |ui| {
+                let mut clicked = None;
+                for &source in &used {
+                    if dialog::choice(ui, query.is_empty() && source == current, source.label(), theme::source(source)) {
+                        clicked = Some(source);
                     }
-                    picked
-                })
-                .inner
-            }
+                }
+                ui.add_space(6.0);
+                more = dialog::choice(ui, false, "More extensions…", theme::MUTED);
+                clicked
+            },
+            |ui, clicked| {
+                if !query.is_empty() && clicked.is_none() {
+                    let has = |text: &str| text.to_lowercase().contains(&query);
+                    let found: Vec<_> =
+                        template::variables().into_iter().filter(|v| has(v.name) || has(v.label) || has(v.description)).collect();
+                    if found.is_empty() {
+                        ui.label(RichText::new("Nothing with that name.").color(theme::MUTED));
+                    }
+                    return rows(ui, found.into_iter(), true);
+                }
+                if used.is_empty() {
+                    ui.label(RichText::new("All extensions are off.").color(theme::MUTED));
+                    return None;
+                }
+                let source = clicked.unwrap_or(current);
+                ui.push_id(source.label(), |ui| setup(ui, source, settings));
+                let variables = template::variables();
+                let all = || variables.iter().copied().filter(|v| v.source == source);
+                let rare = |v: &VarInfo| RARE.contains(&v.name);
+                let picked = rows(ui, all().filter(|v| *show_all || !rare(v)), true);
+                if all().any(rare) {
+                    ui.add_space(6.0);
+                    if ui.button(if *show_all { "Show fewer" } else { "Show all" }).clicked() {
+                        *show_all = !*show_all;
+                    }
+                }
+                picked
+            },
+        );
+        if let Some(source) = clicked {
+            self.source = source;
+            self.search.clear();
         }
+        if more {
+            return Some(Picked::Extensions);
+        }
+        let picked = picked?;
+        // Search finds everything built in, so picking something is also a way to start using it.
+        settings.set_uses(picked.source, true);
+        self.source = picked.source;
+        Some(Picked::Text(format!("{{{{{}}}}}", picked.name)))
     }
 
     /// Returns the emoji that was clicked, if any.
@@ -182,16 +183,13 @@ impl Palette {
     }
 }
 
-fn list(ui: &mut egui::Ui, id: &str, vars: impl Iterator<Item = &'static VarInfo>) -> Option<&'static VarInfo> {
-    ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| rows(ui, vars)).inner
-}
-
-fn setup(ui: &mut egui::Ui, source: Source, settings: &mut Settings) {
+/// What a source needs to work, and how it's doing.
+pub fn setup(ui: &mut egui::Ui, source: Source, settings: &mut Settings) {
     match source {
         Source::Weather => {
             ui.horizontal(|ui| {
                 let field = TextEdit::singleline(&mut settings.weather_location).hint_text("City, or City, Country");
-                ui.add(field.desired_width((ui.available_width() - 90.0).max(80.0)))
+                ui.add(field.desired_width((ui.available_width() - 90.0).clamp(80.0, 300.0)))
                     .on_hover_text("Berlin, or Paris, US, or 52.52, 13.41. Data by Open-Meteo.com, refreshed every 10 minutes.");
                 ui.selectable_value(&mut settings.weather_units, weather::Units::Metric, "°C").on_hover_text("°C and km/h");
                 ui.selectable_value(&mut settings.weather_units, weather::Units::Imperial, "°F").on_hover_text("°F and mph");
@@ -261,18 +259,20 @@ fn ytmdesktop_connection(ui: &mut egui::Ui, status: ytmdesktop::Status) {
     ui.add(egui::Label::new(RichText::new(text).small().color(color)).wrap());
 }
 
-/// One clickable line per variable: its name, and what it would show now.
-fn rows(ui: &mut egui::Ui, vars: impl Iterator<Item = &'static VarInfo>) -> Option<&'static VarInfo> {
+/// One line per variable: its name, and what it would show now. Returns the one that was clicked, if they are for picking.
+pub fn rows(ui: &mut egui::Ui, vars: impl Iterator<Item = &'static VarInfo>, pick: bool) -> Option<&'static VarInfo> {
     let mut picked = None;
     ui.spacing_mut().item_spacing.y = 0.0;
     for v in vars {
-        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW_H), Sense::click());
-        resp.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), format!("Add {}", v.label)));
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW_H), if pick { Sense::click() } else { Sense::hover() });
+        if pick {
+            resp.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), format!("Add {}", v.label)));
+        }
         if !ui.is_rect_visible(rect) {
             continue;
         }
         let painter = ui.painter_at(rect);
-        if resp.hovered() || resp.has_focus() {
+        if pick && (resp.hovered() || resp.has_focus()) {
             painter.rect_filled(rect, CornerRadius::same(theme::RADIUS), theme::RAISED);
         }
         let y = rect.center().y;
@@ -280,6 +280,7 @@ fn rows(ui: &mut egui::Ui, vars: impl Iterator<Item = &'static VarInfo>) -> Opti
             painter.text(Pos2::new(rect.min.x + 8.0, y), Align2::LEFT_CENTER, v.label, FontId::proportional(14.0), theme::source(v.source));
         let (value, color) = match template::value(v.name) {
             Some(value) => (value, theme::TEXT),
+            None if !extensions::on(v.source) && !pick => (v.description.to_owned(), theme::MUTED),
             None if !extensions::on(v.source) => (format!("turns on {}", v.source.label()), theme::MUTED),
             None => ("nothing right now".to_owned(), theme::MUTED),
         };

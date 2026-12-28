@@ -8,7 +8,7 @@ A custom extension adds its own `{{Variables}}` to vrcosc. It's a folder with tw
 2. Change the two files.
 3. Click **Reload**, and tick your extension to turn it on.
 
-If something is wrong, the menu says what and in which line. To share an extension, zip its folder. To install one, unzip it into the extensions folder:
+If something is wrong, **Extensions** says what and in which line. To share an extension, zip its folder. To install one, unzip it into the extensions folder:
 
 | System | Folder |
 |---|---|
@@ -41,7 +41,7 @@ There are two [examples](../examples/extensions): [dice](../examples/extensions/
 |---|---|
 | `name` | Shown in the app |
 | `variables` | What it adds. `name` is what goes between `{{` and `}}`: letters and digits only, and not used by anything else. `label` and `description` are shown in **Add live info** |
-| `about`, `author`, `version` | Optional, shown in the menu |
+| `about`, `author`, `version` | Optional, shown under **Extensions** |
 | `hosts` | The websites it may connect to, without `https://`. Each one has to be listed in full, so `example.com` doesn't include `api.example.com`. People see this list before turning it on |
 | `every` | Seconds between updates, from 1. The default is 5 |
 | `settings` | Text fields in the app. `"secret": true` hides what's typed |
@@ -65,7 +65,7 @@ end
 
 - Values are text or numbers. A variable you leave out has no data, so text in `[[ ]]` around it is hidden.
 - Returning nothing keeps the last values. That's handy when a website doesn't answer.
-- An error clears the values, and the menu shows it. `update()` is called again at the next turn.
+- An error clears the values, and **Extensions** shows it. `update()` is called again at the next turn.
 - Variables outside of `update()` keep their value until the extension is turned off or reloaded.
 - When someone changes a setting, `update()` runs again right away.
 
@@ -76,7 +76,7 @@ end
 | `http.post(url, body, headers)` | The same, sending `body`. Doesn't follow redirects |
 | `json.decode(text)` | Turns JSON into a table, or returns `nil` and the reason |
 | `json.encode(table)` | Turns a table into JSON |
-| `log(...)` or `print(...)` | Adds a line to the extension's **Log** in the menu |
+| `log(...)` or `print(...)` | Adds a line to the extension's **Log** |
 
 Lua's own `string`, `table`, `math` and `utf8` are there, and `os.time`, `os.date` and `os.clock`.
 

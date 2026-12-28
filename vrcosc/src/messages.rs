@@ -23,6 +23,8 @@ pub enum Action {
     Seconds(u64, f64),
     Duplicate(u64),
     Delete(u64),
+    Undo,
+    Redo,
 }
 
 #[derive(Default)]
@@ -37,8 +39,15 @@ pub fn full_height(count: usize) -> f32 {
 }
 
 impl Messages {
-    /// `playhead` is where the loop is, while it plays.
-    pub fn show(&mut self, ui: &mut Ui, project: &Project, selected: Option<u64>, playhead: Option<f64>) -> Option<Action> {
+    /// `playhead` is where the loop is, while it plays. `can` says whether there's something to undo and redo.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        project: &Project,
+        selected: Option<u64>,
+        playhead: Option<f64>,
+        can: (bool, bool),
+    ) -> Option<Action> {
         let mut action = None;
         let scroll_to = selected.filter(|_| self.selected != selected);
         self.selected = selected;
@@ -62,10 +71,22 @@ impl Messages {
                 1 => "This one stays up the whole time. Add another to take turns.",
                 _ => "They play from top to bottom, then start again.",
             };
-            ui.add(Label::new(RichText::new(hint).small().color(theme::MUTED)).truncate());
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                action = undo_buttons(ui, can).or(action.take());
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.add(Label::new(RichText::new(hint).small().color(theme::MUTED)).truncate());
+                });
+            });
         });
         action
     }
+}
+
+/// Undo and Redo, in a layout from right to left.
+pub fn undo_buttons(ui: &mut Ui, (undo, redo): (bool, bool)) -> Option<Action> {
+    let redo = ui.add_enabled(redo, Button::new("Redo")).on_hover_text("Ctrl+Shift+Z").clicked();
+    let undo = ui.add_enabled(undo, Button::new("Undo")).on_hover_text("Ctrl+Z").clicked();
+    if undo { Some(Action::Undo) } else { redo.then_some(Action::Redo) }
 }
 
 fn row(

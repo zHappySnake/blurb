@@ -19,9 +19,9 @@ Show your own messages, the song you're listening to, the time and more in your 
 
 Turn on what you use under **Extensions**, then pick from **Add live info**, which shows each value as it is right now:
 
-![The Add live info menu open on the Music tab, listing the song, artist and progress bar with their current values](docs/images/live-info.png)
+![The Add live info window open on the Music tab, listing the song, artist and progress bar with their current values](docs/images/live-info.png)
 
-If you want messages to overlap or start at exact times, switch to the timeline in **Settings**:
+If you want messages to overlap or start at exact times, switch to the timeline under **Settings → Messages**:
 
 ![The timeline view, with messages on two layers and a playhead](docs/images/timeline.png)
 
@@ -61,7 +61,7 @@ This works with the Spotify **web player** in Chrome or another Chromium browser
 
 **Nothing shows up in VRChat.** Turn OSC off and on again in the Action Menu, and close any other chatbox app. While sending, **Not showing up?** in the app lists more to check.
 
-**Does it work with VRChat on a standalone Quest?** Run vrcosc on a computer on the same network, and enter the Quest's IP address under **Settings → Advanced**.
+**Does it work with VRChat on a standalone Quest?** Run vrcosc on a computer on the same network, and enter the Quest's IP address under **Settings → VRChat**.
 
 **Some emoji show as boxes.** VRChat's chatbox font doesn't have every emoji.
 

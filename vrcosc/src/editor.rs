@@ -28,6 +28,9 @@ pub enum Action {
     Duplicate,
     /// Hide the selected text while a variable in it has no data.
     Optional,
+    LiveInfo,
+    /// Show what this needs to work.
+    SetUp(Source),
 }
 
 /// Everything you can do to a message besides writing it. Also the right-click menu on the timeline.
@@ -194,20 +197,12 @@ impl Editor {
                 ui.set_width(400.0);
                 ui.set_height(290.0);
             };
-            let info = above(&live).show(|ui| {
-                size(ui);
-                let picked = palette.live(ui, settings);
-                if picked.is_some() {
-                    ui.close();
-                }
-                picked
-            });
             // Emoji often come in twos and threes, so those leave it open.
             let face = above(&emoji).show(|ui| {
                 size(ui);
                 palette.emoji(ui)
             });
-            let picked = info.and_then(|r| r.inner).or(face.and_then(|r| r.inner));
+            let picked = face.and_then(|r| r.inner);
 
             let action = ui
                 .with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -225,9 +220,9 @@ impl Editor {
                     action
                 })
                 .inner;
-            (Popup::default_response_id(&live), picked, action)
+            (picked, if live.clicked() { Some(Action::LiveInfo) } else { action })
         });
-        let (live_menu, picked, action) = row.inner;
+        let (picked, mut action) = row.inner;
         if let Some(s) = picked {
             self.insert(ui.ctx(), project, id, &s);
         }
@@ -245,9 +240,8 @@ impl Editor {
                     let label = if off { "Turn on" } else { "Set up" };
                     if (off || source != Source::Computer) && ui.small_button(label).clicked() {
                         settings.set_uses(source, true);
-                        palette.open(source);
                         if !matches!(source, Source::Time | Source::Computer) {
-                            Popup::open_id(ui.ctx(), live_menu);
+                            action = Some(Action::SetUp(source));
                         }
                     }
                     if let Some(hidden) = hide

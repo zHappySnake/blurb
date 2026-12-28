@@ -2,7 +2,7 @@
 //! that's being used, which keeps working. Runs once on first launch, and again from Settings.
 
 use crate::model::{Settings, Shared};
-use crate::extension_menu;
+use crate::{dialog, extension_menu};
 use crate::template::{self, Token};
 use crate::theme;
 use eframe::egui::{
@@ -131,7 +131,7 @@ impl Tour {
 
     /// Call before drawing the window, so nothing else gets these keys. While writing or in a menu they work as usual.
     pub fn keys(&mut self, ctx: &egui::Context) {
-        if !self.running() || ctx.egui_wants_keyboard_input() || Popup::is_any_open(ctx) {
+        if !self.running() || ctx.egui_wants_keyboard_input() || Popup::is_any_open(ctx) || dialog::is_open(ctx) {
             return;
         }
         let key = |key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));
@@ -173,8 +173,8 @@ impl Tour {
             painter.rect_stroke(t, theme::RADIUS, Stroke::new(2.0, theme::SKY), StrokeKind::Outside);
         }
 
-        // A menu needs the room, and is what to look at.
-        if Popup::is_any_open(ctx) {
+        // A menu or dialog needs the room, and is what to look at.
+        if Popup::is_any_open(ctx) || dialog::is_open(ctx) {
             return;
         }
         // Under the part it's about, or above when that's in the lower half.
