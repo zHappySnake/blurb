@@ -63,14 +63,14 @@ const STEPS: [Step; 5] = [
     },
     Step {
         title: "Write a message",
-        text: "This is what people will see over your head. Click the text box and change it to anything you like.",
+        text: "This is what people will see over your head. Click the text and change it to anything you like.",
         praise: "Nice! That's your message.",
         done: |from, now| from.texts != now.texts,
         place: |p| Some(p.text),
     },
     Step {
         title: "Add live info",
-        text: "Click Add live info and pick one. It keeps itself up to date.",
+        text: "Click +, then Live info, and pick one. It keeps itself up to date.",
         praise: "Added! It updates by itself.",
         done: |from, now| now.live_info > from.live_info,
         place: |p| Some(p.text),
