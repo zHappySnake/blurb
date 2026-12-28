@@ -17,7 +17,7 @@ Show your own messages, the song you're listening to, the time and more in your 
 - **Your computer**: CPU, GPU and memory use
 - **Anything else**, with [custom extensions](docs/extensions.md)
 
-Turn on what you use under **Extensions**, then pick from **Add live info**, which shows each value as it is right now:
+Turn on what you use under **Extensions**, then click **+** in a message and pick from **Live info…**, which shows each value as it is right now:
 
 ![The Add live info window open on the Music tab, listing the song, artist and progress bar with their current values](docs/images/live-info.png)
 

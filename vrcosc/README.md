@@ -25,9 +25,10 @@ From top to bottom, the window shows:
 Writing a message:
 
 - The welcome tour asks what you want to show, and the app leaves out the rest. Change it any time under [**Extensions**](#extensions).
-- **Add live info** has the time, your song, the weather and more, with their current values.
-- Live info shows up as a block in your message. Click a block to change what it shows, or its time zone or city. When to hide it is under **Advanced**. Delete, copy and paste it like a letter.
-- You can also type `{{` for a list. Use the arrow keys and **Enter**, or click one. A block with a `?` is one vrcosc doesn't know.
+- A message is made of lines, and each line of pieces. Click a line and type to add text. **Enter** or **Add line** starts a new line.
+- **+** at the end of a line adds live info or emoji. **Live info…** has the time, your song, the weather and more, with their current values.
+- Drag live info to move it, also to another line. Click it to change what it shows, or its time zone or city, or to remove it. **Backspace** right after it removes it too. One with a `?` is one vrcosc doesn't know.
+- **Hide…** at the end of a line chooses when to leave that line out. See [Optional text](#optional-text).
 - If something has no data, such as a song while nothing plays, the app says so and offers to hide that line while it's empty.
 - An empty message is a pause.
 - If it gets too long, the part VRChat would cut off is shown crossed out below it.
@@ -60,7 +61,7 @@ The project autosaves to `~/.config/vrcosc/project.json`.
 Everything live comes from an extension: **Time**, **Weather**, **Music**, **Heart rate**, **Trackers**, **Headset** and **Computer** are built in. Click **Extensions** below **Settings** to turn them on and off, set them up and see what they show right now.
 
 - One that's off does nothing in the background, and its variables stay empty in your messages. The app says so below the text, and **Turn on** brings it back.
-- Searching in **Add live info** finds all the built-in ones, and picking something from one turns it on.
+- Searching in **+ → Live info…** finds all the built-in ones, and picking something from one turns it on.
 - One with settings of its own, such as your city for the weather, also gets a page in **Settings** while it's on.
 - **Custom** extensions add more. Put the extension's folder into the extensions folder (**Open folder**), click **Reload** and switch it on. They're off until you do. Click one to see which websites it connects to and its log.
 - To write your own, see [Making extensions](https://github.com/zHappySnake/vrcosctextthingymabob/blob/master/docs/extensions.md).
@@ -85,7 +86,7 @@ The app asks GitHub for the newest release when it starts and then once a day. I
 
 ## Variables
 
-You don't need these names in the app, where each one is a block. They're how messages are saved and copied, and typing or pasting `{{Name}}` makes a block too. Stats are sampled once a second in the background.
+You don't need these names in the app, where each one has a readable name. They're how messages are saved, and typing or pasting `{{Name}}` works too. Stats are sampled once a second in the background.
 
 | Variable | Example | Notes |
 |---|---|---|
@@ -121,14 +122,14 @@ To add a variable, add a `VarInfo` entry with its source to `VARIABLES` in `src/
 
 ## Optional text
 
-Click a block and open **Advanced** to choose when it hides, along with the text you set before and after it:
+Click **Hide…** at the end of a line to choose when to leave out that line:
 
 - **While there's nothing to show**: for example, no song is playing.
 - **If…**: when some live info is above, below or the same as something, contains it, or has something to show or not. For example, hide the CPU use if it's below 50, or a message if the time is after 22:00. It hides while there's nothing to show too.
 
-To hide any other part of a message, select it and click **Hide selected…**. In the timeline that's under **Options**. The part gets a handle at each end; click one to change when it hides, or to always show it. **Hide this line when empty** does it for you when something has no data.
+To hide just one piece of live info, click it and open **Advanced**. Text you set before and after it there hides too. **Hide this line when empty** sets it for you when something has no data.
 
-This is saved with `[[` and `]]` around the part, which you can also type or paste. `[[❤️ {{Heartbeat}} bpm]]` shows `❤️ 72 bpm`, or nothing at all without a heart rate. A condition comes first: `[[hide if CPU below "50": CPU {{CPU}}%]]`. Instead of `below` there's `above`, `is`, `is not`, `contains` and `lacks`, and without a value `is empty:` and `is filled:`.
+This is saved with `[[` and `]]` around the part. That also works for several pieces within a line, which show up as one outlined piece. `[[❤️ {{Heartbeat}} bpm]]` shows `❤️ 72 bpm`, or nothing at all without a heart rate. A condition comes first: `[[hide if CPU below "50": CPU {{CPU}}%]]`. Instead of `below` there's `above`, `is`, `is not`, `contains` and `lacks`, and without a value `is empty:` and `is filled:`.
 
 - Comparing works with numbers, times, dates and durations like `3h 12m`. Text is compared without looking at upper and lower case. Info without data is never above, below or the same as anything.
 - No data means the variable is empty, `N/A` or still loading (`…`). A `0` counts as data.
@@ -202,7 +203,7 @@ A song the extension stops updating is dropped after 90 seconds. **Extensions �
 | `src/dialog.rs` | Frame and columns of the large dialogs |
 | `src/extension_menu.rs` | Extensions dialog |
 | `src/condition.rs` | Conditions that hide a part of a message |
-| `src/blocks.rs`, `src/block_editor.rs` | Variables as blocks in the text box, and the dialog to change one. `fonts/blocks.ttf` holds their place |
+| `src/pieces.rs`, `src/piece_editor.rs` | A message as lines of text and live info, and the dialog to change a piece or when a line hides |
 | `src/template.rs` | `{{Variable}}` and `[[optional]]` rendering, chatbox limits |
 | `src/api.rs` | Local HTTP API for the browser extension |
 | `src/emoji.rs` | Emoji grid and insert-at-cursor helpers |
@@ -218,7 +219,7 @@ A song the extension stops updating is dropped after 90 seconds. **Extensions �
 | `src/timeline.rs` | Timeline widget |
 | `src/messages.rs` | List of messages |
 | `src/stage.rs` | Live bubble, Start, help and connection settings |
-| `src/editor.rs` | Message text, its options, highlighting and suggestions |
+| `src/editor.rs` | Writing a message as lines of pieces, its options, and what it says |
 | `src/palette.rs` | Add live info dialog, Emoji menu, and source setup |
 | `src/tour.rs` | Welcome tour |
 | `src/theme.rs` | Colours, fonts and widget style |
