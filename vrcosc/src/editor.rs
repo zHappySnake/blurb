@@ -1,16 +1,20 @@
-//! Writing one message: the text with its variables coloured in, suggestions while typing `{{`,
+//! Writing one message: the text with its variables as blocks, suggestions while typing `{{`,
 //! and how the result reads in VRChat.
 
+use crate::blocks::{self, Block};
 use crate::emoji::{insert_at_cursor, wrap_selection};
 use crate::model::{MAX_CHARS, MAX_LINES, MIN_CLIP, Project, Settings};
 use crate::palette::Palette;
 use crate::template::{self, Source, Token, VarInfo};
-use crate::{extensions, theme};
+use crate::extensions;
+use crate::theme::{self, mix};
 use eframe::egui::{
-    self, Align, Area, Color32, DragValue, FontId, Frame, Id, Key, Layout, Margin, Modifiers, Order, Popup, Rect,
+    self, Align, Area, Color32, DragValue, FontFamily, FontId, Frame, Id, Key, Layout, Margin, Modifiers, Order, Popup, Rect,
     RectAlign, Response, RichText, ScrollArea, Stroke, TextEdit,
     text::{CCursor, CCursorRange, LayoutJob, TextFormat},
 };
+
+use std::sync::Arc;
 
 const SUGGESTIONS: usize = 7;
 
@@ -47,7 +51,7 @@ pub fn options(ui: &mut egui::Ui, project: &mut Project, id: u64) -> Option<Acti
     });
     ui.separator();
     let mut action = None;
-    if theme::menu_item(ui, true, "Hide selected text when empty", "[[ ]]") {
+    if theme::menu_item(ui, true, "Hide selected text when empty", "") {
         action = Some(Action::Optional);
     }
     if theme::menu_item(ui, true, "Duplicate", "Ctrl+D") {
@@ -117,29 +121,145 @@ fn complete(ctx: &egui::Context, id: Id, text: &mut String, start: usize, typed:
     state.store(ctx, id);
 }
 
-fn highlight(text: &str, size: f32) -> LayoutJob {
-    let mut job = LayoutJob::default();
-    for (range, token) in template::tokens(text) {
-        let mut format = TextFormat::simple(FontId::proportional(size), theme::TEXT);
-        match token {
-            Token::Text => {}
-            Token::Variable(source) => format.color = theme::source(source),
-            Token::Unknown => {
-                format.color = theme::WARN;
-                format.underline = Stroke::new(1.0, theme::WARN);
-            }
-            Token::Bracket => format.color = theme::MUTED,
+/// Save an edited text, keeping the cursor where it is when something in it becomes a block.
+fn save(ctx: &egui::Context, id: Id, display: &mut String, text: &mut String) {
+    let mut state = TextEdit::load_state(ctx, id).unwrap_or_default();
+    let range = state.cursor.char_range();
+    let (new, cursor) = blocks::tidy(display, range.map_or(0, |r| r.primary.index.0));
+    *text = blocks::from_display(&new);
+    if new != *display {
+        if range.is_some() {
+            state.cursor.set_char_range(Some(CCursorRange::one(CCursor::new(cursor))));
+            state.store(ctx, id);
         }
-        job.append(&text[range], 0.0, format);
+        *display = new;
     }
-    job
+}
+
+/// Height of a line, with room for blocks.
+const LINE: f32 = 28.0;
+
+/// What's written on a block, and its colour.
+fn label(ui: &egui::Ui, c: char, width: f32) -> Option<(Arc<egui::Galley>, Color32)> {
+    let block = Block::of(c)?;
+    let known = template::find(&block.name);
+    let works = known.is_some() && template::exists(&block.expr());
+    let on = known.is_none_or(|v| extensions::on(v.source));
+    let color = match known {
+        Some(_) if works && !on => theme::MUTED,
+        Some(v) if works => theme::source(v.source),
+        _ => theme::WARN,
+    };
+    let format = |color| TextFormat::simple(FontId::proportional(14.0), color);
+    let mut job = LayoutJob::default();
+    let (before, after) = block.hide.clone().unwrap_or_default();
+    job.append(&before, 0.0, format(theme::TEXT));
+    let name = known.map_or(block.name.as_str(), |v| v.label);
+    job.append(name, 0.0, format(color));
+    if let Some(arg) = &block.arg {
+        let arg = arg.rsplit('/').next().unwrap_or(arg).replace('_', " ");
+        job.append(&format!(" · {arg}"), 0.0, format(mix(color, theme::WELL, 0.25)));
+    }
+    if !works {
+        job.append("?", 0.0, format(color));
+    }
+    job.append(&after, 0.0, format(theme::TEXT));
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width.clamp(40.0, 340.0));
+    Some((ui.painter().layout_job(job), color))
+}
+
+/// The text with room for each block, which [`draw_blocks`] fills in.
+fn layout(ui: &egui::Ui, text: &str, width: f32) -> Arc<egui::Galley> {
+    let mut job = LayoutJob::default();
+    let mut plain = TextFormat::simple(FontId::proportional(16.0), theme::TEXT);
+    plain.line_height = Some(LINE);
+    let mut from = 0;
+    for (at, c) in text.char_indices().filter(|(_, c)| blocks::is_special(*c)) {
+        job.append(&text[from..at], 0.0, plain.clone());
+        from = at + c.len_utf8();
+        let room = label(ui, c, width - 24.0).map_or(HANDLE, |(l, _)| l.size().x + 20.0);
+        // These characters are as wide as their font size.
+        let mut format = TextFormat::simple(FontId::new(room, FontFamily::Name("blocks".into())), Color32::TRANSPARENT);
+        format.line_height = Some(LINE);
+        job.append(&text[at..from], 0.0, format);
+    }
+    job.append(&text[from..], 0.0, plain);
+    job.wrap.max_width = width;
+    ui.painter().layout_job(job)
+}
+
+/// Width of the handles around a part that hides together.
+const HANDLE: f32 = 12.0;
+
+/// Draw the blocks into the space the text left for them. Returns the one under the pointer, counted in characters.
+fn draw_blocks(ui: &egui::Ui, out: &egui::text_edit::TextEditOutput) -> Option<(usize, char)> {
+    let painter = ui.painter().with_clip_rect(out.text_clip_rect);
+    let pointer = out.response.hover_pos().filter(|p| out.text_clip_rect.contains(*p));
+    let selected = out.cursor_range.map(|r| r.as_sorted_char_range());
+    let mut hovered = None;
+    let mut at = 0;
+    for row in &out.galley.rows {
+        for glyph in &row.glyphs {
+            let i = at;
+            at += 1;
+            if !blocks::is_special(glyph.chr) {
+                continue;
+            }
+            let left = out.galley_pos + row.pos.to_vec2() + egui::vec2(glyph.pos.x, 0.0);
+            let rect = Rect::from_min_size(left, egui::vec2(glyph.advance_width, LINE)).shrink2(egui::vec2(1.5, 2.0));
+            let over = pointer.is_some_and(|p| rect.contains(p));
+            if over {
+                hovered = Some((i, glyph.chr));
+            }
+            let picked = selected.as_ref().is_some_and(|r| r.contains(&egui::text::CharIndex(i)));
+            let Some((text, color)) = label(ui, glyph.chr, out.text_clip_rect.width() - 24.0) else {
+                // A handle: a bracket with rounded corners.
+                let color = if over || picked { theme::TEXT } else { theme::MUTED };
+                let side = if glyph.chr == blocks::OPEN { 1.0 } else { -1.0 };
+                let (x, y) = (rect.center().x, rect.shrink(2.0).y_range());
+                let tip = x + 4.0 * side;
+                let back = x - 2.0 * side;
+                let points = [(tip, y.min), (back, y.min + 2.0), (back, y.max - 2.0), (tip, y.max)];
+                painter.line(points.map(|(x, y)| egui::pos2(x, y)).to_vec(), Stroke::new(2.0, color));
+                continue;
+            };
+            let strength = if over { 0.34 } else { 0.2 };
+            painter.rect_filled(rect, 7.0, mix(theme::WELL, color, strength));
+            // An outline for the ones that hide.
+            let hides = Block::of(glyph.chr).is_some_and(|b| b.hide.is_some());
+            if picked {
+                painter.rect_stroke(rect, 7.0, Stroke::new(1.5, theme::SKY), egui::StrokeKind::Inside);
+            } else if hides {
+                painter.rect_stroke(rect, 7.0, Stroke::new(1.0, mix(theme::WELL, color, 0.6)), egui::StrokeKind::Inside);
+            }
+            painter.galley(rect.center() - text.size() / 2.0, text, theme::TEXT);
+        }
+        at += usize::from(row.ends_with_newline);
+    }
+    hovered
+}
+
+/// What a block says when the pointer is on it.
+fn hint(ui: &mut egui::Ui, c: char) {
+    let Some(block) = Block::of(c) else {
+        ui.label("What's between these hides while something in it is empty.");
+        return;
+    };
+    let value = match template::find(&block.name) {
+        None => "vrcosc doesn't know this one".into(),
+        Some(v) if !extensions::on(v.source) => format!("{} is turned off", v.source.label()),
+        Some(_) => template::value(&block.expr()).map_or("Nothing to show right now".into(), |v| format!("Now: {v}")),
+    };
+    ui.label(value);
 }
 
 impl Editor {
     /// Insert into a clip's text at the cursor and keep typing after it.
     pub fn insert(&mut self, ctx: &egui::Context, project: &mut Project, clip: u64, s: &str) {
         if let Some(c) = project.get_mut(clip) {
-            insert_at_cursor(ctx, text_id(clip), &mut c.text, s);
+            let mut display = blocks::to_display(&c.text);
+            insert_at_cursor(ctx, text_id(clip), &mut display, &blocks::to_display(s));
+            save(ctx, text_id(clip), &mut display, &mut c.text);
             self.focus = true;
         }
     }
@@ -147,7 +267,9 @@ impl Editor {
     /// Hide the selected part of a clip's text while a variable in it has no data.
     pub fn make_optional(&mut self, ctx: &egui::Context, project: &mut Project, clip: u64) {
         if let Some(c) = project.get_mut(clip) {
-            wrap_selection(ctx, text_id(clip), &mut c.text, "[[", "]]");
+            let mut display = blocks::to_display(&c.text);
+            wrap_selection(ctx, text_id(clip), &mut display, &blocks::OPEN.to_string(), &blocks::CLOSE.to_string());
+            save(ctx, text_id(clip), &mut display, &mut c.text);
             self.focus = true;
         }
     }
@@ -271,7 +393,9 @@ impl Editor {
         action
     }
 
-    fn text_box(&mut self, ui: &mut egui::Ui, clip: u64, text: &mut String, settings: &mut Settings) {
+    fn text_box(&mut self, ui: &mut egui::Ui, clip: u64, saved: &mut String, settings: &mut Settings) {
+        let mut display = blocks::to_display(saved);
+        let text = &mut display;
         let id = text_id(clip);
         let ctx = ui.ctx().clone();
 
@@ -302,14 +426,13 @@ impl Editor {
                 complete(&ctx, id, text, *start, typed, v.name);
                 self.highlighted = 0;
                 self.popup = None;
-                return self.text_box(ui, clip, text, settings);
+                save(&ctx, id, text, saved);
+                return self.text_box(ui, clip, saved, settings);
             }
         }
 
         let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, width: f32| {
-            let mut job = highlight(buf.as_str(), 16.0);
-            job.wrap.max_width = width;
-            ui.fonts_mut(|f| f.layout_job(job))
+            layout(ui, buf.as_str(), width)
         };
         let out = TextEdit::multiline(text)
             .id(id)
@@ -321,6 +444,21 @@ impl Editor {
             .show(ui);
         if std::mem::take(&mut self.focus) {
             out.response.request_focus();
+        }
+        // Other apps, and this one when pasting, get the saved form.
+        ctx.output_mut(|o| {
+            for command in &mut o.commands {
+                if let egui::OutputCommand::CopyText(copied) = command {
+                    *copied = blocks::from_display(copied);
+                }
+            }
+        });
+        let hovered = draw_blocks(ui, &out);
+        if let Some((_, c)) = hovered {
+            out.response.response.clone().on_hover_ui_at_pointer(|ui| hint(ui, c));
+        }
+        if out.response.changed() {
+            save(&ctx, id, text, saved);
         }
 
         let (Some((start, typed)), false) = (open, found.is_empty()) else { return };
@@ -352,6 +490,7 @@ impl Editor {
         if let Some(v) = area.inner.inner {
             settings.set_uses(v.source, true);
             complete(&ctx, id, text, start, &typed, v.name);
+            save(&ctx, id, text, saved);
             self.focus = true;
             self.popup = None;
         }

@@ -120,7 +120,7 @@ pub fn built_in(name: &str) -> Option<&'static VarInfo> {
 }
 
 /// Any variable there is, also when its extension is off.
-fn find(name: &str) -> Option<&'static VarInfo> {
+pub fn find(name: &str) -> Option<&'static VarInfo> {
     built_in(name).or_else(|| extensions::find_variable(name))
 }
 
@@ -192,6 +192,11 @@ fn has_data(value: &str) -> bool {
 /// Current value of `Name` or `Name|arg`, or `None` if it has no data right now or doesn't exist.
 pub fn value(expr: &str) -> Option<String> {
     lookup(expr).filter(|v| has_data(v))
+}
+
+/// Whether `Name` or `Name|arg` is something that can be filled in.
+pub fn exists(expr: &str) -> bool {
+    lookup(expr).is_some()
 }
 
 /// The sources of the variables in a text, each once.

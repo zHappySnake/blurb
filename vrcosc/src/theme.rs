@@ -50,6 +50,10 @@ pub fn install(ctx: &egui::Context) {
     let medium = FontData::from_static(include_bytes!("../fonts/NotoSans-Medium.ttf"));
     fonts.font_data.insert("noto".into(), Arc::new(regular));
     fonts.font_data.insert("noto-medium".into(), Arc::new(medium));
+    // Empty characters that hold the place of blocks in messages, see `blocks`.
+    let blocks = FontData::from_static(include_bytes!("../fonts/blocks.ttf"));
+    fonts.font_data.insert("blocks".into(), Arc::new(blocks));
+    fonts.families.insert(FontFamily::Name("blocks".into()), vec!["blocks".into()]);
     // egui's own fonts stay behind these for symbols and emoji.
     let fallback = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     let with = |name: &str| std::iter::once(name.to_owned()).chain(fallback.iter().cloned()).collect::<Vec<_>>();
