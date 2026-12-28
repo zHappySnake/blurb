@@ -6,7 +6,7 @@ use crate::model::{Clip, MIN_LENGTH, Project, SaveFile, Shared};
 use crate::palette::Palette;
 use crate::timeline::{NEW_CLIP_LEN, Timeline};
 use crate::tour::{self, Places, Progress, Tour};
-use crate::{heart, palette, stage, template, theme, update, weather};
+use crate::{extension_menu, extensions, heart, stage, template, theme, update, weather};
 use eframe::egui::{self, Align2, Area, Frame, Margin, Order, Popup, util::undoer::Undoer};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -29,6 +29,7 @@ pub struct App {
     last_save_check: Instant,
     editor: Editor,
     palette: Palette,
+    extension_menu: extension_menu::Menu,
     history: Undoer<Project>,
     tour: Tour,
     /// Location text and when it last changed, so typing doesn't geocode every prefix.
@@ -69,6 +70,7 @@ impl App {
             last_save_check: Instant::now(),
             editor: Editor::default(),
             palette: Palette::default(),
+            extension_menu: extension_menu::Menu::default(),
             history: Undoer::default(),
             tour,
             weather_edit: (String::new(), Instant::now()),
@@ -132,7 +134,6 @@ impl App {
             });
         }
         ui.separator();
-        ui.collapsing("What I use", |ui| palette::choices(ui, &mut s.settings));
         ui.collapsing("Not showing up in VRChat?", |ui| stage::troubleshooting(ui, &mut s.settings));
         ui.collapsing("Updates", |ui| stage::update_settings(ui, &mut s.settings));
         ui.collapsing("Advanced", |ui| stage::connection_settings(ui, &mut s.settings));
@@ -377,6 +378,16 @@ impl eframe::App for App {
         if menu.show(|ui| scroll.show(ui, |ui| self.settings(ui, s))).is_none() {
             self.ask_line_up = false;
         }
+        let menu = theme::menu(Popup::from_toggle_button_response(&stage.extensions)).width(330.0);
+        menu.show(|ui| {
+            ui.set_width(330.0);
+            // It's lower than Settings, and long.
+            let room = fits - 62.0;
+            ui.set_max_height(room);
+            egui::ScrollArea::vertical().max_height(room).show(ui, |ui| self.extension_menu.show(ui, &mut s.settings));
+        });
+        // After everything that changes the settings outside of the editor, whose changes wait for the next frame.
+        extensions::configure(&s.settings);
 
         // ---- The messages ----
         let frame = Frame::new().fill(theme::GROUND).inner_margin(Margin { left: 18, right: 18, top: 6, bottom: 4 });

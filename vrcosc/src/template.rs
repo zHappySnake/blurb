@@ -2,8 +2,11 @@
 //! and `lookup`.
 
 use crate::model::{MAX_CHARS, MAX_LINES};
-use crate::{headset, heart, music, slimevr, sysstats, weather};
+use crate::{extensions, headset, heart, music, slimevr, sysstats, weather};
 use std::ops::Range;
+
+/// A custom extension's folder name. The alias keeps serde from thinking it's borrowed from the file.
+type Id = &'static str;
 
 /// Where a variable gets its data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -15,9 +18,13 @@ pub enum Source {
     Trackers,
     Headset,
     Computer,
+    /// A custom extension, by folder name. Saved in a place of its own.
+    #[serde(skip)]
+    Custom(Id),
 }
 
 impl Source {
+    /// The built-in ones.
     pub const ALL: [Self; 7] =
         [Self::Time, Self::Weather, Self::Music, Self::Heart, Self::Trackers, Self::Headset, Self::Computer];
 
@@ -30,6 +37,7 @@ impl Source {
             Self::Trackers => "Trackers",
             Self::Headset => "Headset",
             Self::Computer => "Computer",
+            Self::Custom(id) => extensions::get(id).map_or(id, |e| extensions::intern(&e.manifest.name)),
         }
     }
 
@@ -43,6 +51,7 @@ impl Source {
             Self::Trackers => "Battery and number of your SlimeVR trackers",
             Self::Headset => "Battery of your VR headset",
             Self::Computer => "How busy your computer is",
+            Self::Custom(id) => extensions::get(id).map_or("", |e| extensions::intern(&e.manifest.about)),
         }
     }
 }
@@ -106,6 +115,22 @@ pub const VARIABLES: &[VarInfo] = &[
     VarInfo { name: "SongStatus", label: "Play or pause symbol", source: Source::Music, description: "▶ when playing, ⏸ when paused" },
 ];
 
+pub fn built_in(name: &str) -> Option<&'static VarInfo> {
+    VARIABLES.iter().find(|v| v.name == name)
+}
+
+/// Any variable there is, also when its extension is off.
+fn find(name: &str) -> Option<&'static VarInfo> {
+    built_in(name).or_else(|| extensions::find_variable(name))
+}
+
+/// The variables to pick from. Custom extensions have to be turned on in their menu first, where it says what they
+/// connect to; the built-in ones are also turned on by picking.
+pub fn variables() -> Vec<&'static VarInfo> {
+    let custom = extensions::loaded().into_iter().filter(|e| extensions::on(Source::Custom(e.id)));
+    VARIABLES.iter().chain(custom.flat_map(|e| e.variables.clone())).collect()
+}
+
 /// Shown for a stat the system doesn't report (no GPU, no temperature sensor, ...).
 const NA: &str = "N/A";
 /// Shown while the first value is still loading.
@@ -117,6 +142,13 @@ fn lookup(expr: &str) -> Option<String> {
         Some((n, a)) => (n.trim(), Some(a.trim())),
         None => (expr, None),
     };
+    let source = find(name)?.source;
+    if !extensions::on(source) {
+        return Some(String::new());
+    }
+    if let Source::Custom(id) = source {
+        return arg.is_none().then(|| extensions::value(id, name).unwrap_or_else(|| LOADING.into()));
+    }
     match name {
         "Time" | "Time12" | "Date" | "Weekday" => {
             let fmt = match name {
@@ -213,7 +245,7 @@ fn variable_tokens(template: &str, range: Range<usize>, out: &mut Vec<(Range<usi
         }
         let expr = template[open + 2..close - 2].trim();
         let name = expr.split('|').next().unwrap_or(expr).trim();
-        let known = VARIABLES.iter().find(|v| v.name == name).filter(|_| lookup(expr).is_some());
+        let known = find(name).filter(|_| lookup(expr).is_some());
         out.push((open..close, known.map_or(Token::Unknown, |v| Token::Variable(v.source))));
         at = close;
     }
@@ -521,6 +553,16 @@ mod tests {
         assert_eq!(render("[[{{Heartbeat}}]][[{{Weekday}}]]"), day);
         // Only variables with no data hide it; outside a section nothing changes.
         assert_eq!(render("{{Heartbeat}}"), NA);
+    }
+
+    #[test]
+    fn what_is_off_has_no_data() {
+        extensions::tests::PRETEND_OFF.set(Some(Source::Time));
+        assert_eq!(render("a{{Time}}\n[[{{Weekday}}]]\n{{Heartbeat}}"), "a\nN/A");
+        // Still known, so the app can offer to turn it on.
+        assert_eq!(sources("{{Time}}"), [Source::Time]);
+        extensions::tests::PRETEND_OFF.set(None);
+        assert_ne!(render("a{{Time}}"), "a");
     }
 
     #[test]

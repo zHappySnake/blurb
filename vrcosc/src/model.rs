@@ -1,5 +1,6 @@
 use crate::template::{self, Source};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 /// Shortest allowed clip. VRChat throttles chatbox spam, so very short clips wouldn't show anyway.
@@ -234,9 +235,14 @@ pub struct Settings {
     /// Default place for weather variables ("Berlin", "Paris, US", "52.52, 13.41").
     pub weather_location: String,
     pub weather_units: crate::weather::Units,
-    /// The kinds of live info this person wants. The app doesn't bring up the others, and only looks for a heart rate
-    /// sensor when that's one of them. `None` in files from before there was a choice.
+    /// The built-in extensions that are on. `None` in files from before there was a choice.
     pub uses: Option<Vec<Source>>,
+    /// The custom extensions that are on, by folder name. Separate, so older versions can still read the file.
+    pub extensions: Vec<String>,
+    /// What was entered in the settings of custom extensions, by folder name.
+    pub extension_settings: BTreeMap<String, BTreeMap<String, String>>,
+    /// Whether `uses` really turns things off. In older files it only hid them, so messages may need more than it says.
+    uses_checked: bool,
     /// Only read from older files, which had a switch for it.
     #[serde(skip_serializing)]
     heart_rate: bool,
@@ -259,6 +265,9 @@ impl Default for Settings {
             weather_location: String::new(),
             weather_units: crate::weather::Units::Metric,
             uses: None,
+            extensions: Vec::new(),
+            extension_settings: BTreeMap::new(),
+            uses_checked: false,
             heart_rate: true,
             check_updates: true,
             timeline: false,
@@ -273,10 +282,20 @@ impl Settings {
     }
 
     pub fn uses(&self, source: Source) -> bool {
-        self.uses.as_ref().is_some_and(|u| u.contains(&source))
+        match source {
+            Source::Custom(id) => self.extensions.iter().any(|e| e == id),
+            _ => self.uses.as_ref().is_some_and(|u| u.contains(&source)),
+        }
     }
 
     pub fn set_uses(&mut self, source: Source, on: bool) {
+        if let Source::Custom(id) = source {
+            self.extensions.retain(|e| e != id);
+            if on {
+                self.extensions.push(id.to_owned());
+            }
+            return;
+        }
         let uses = self.uses.get_or_insert_default();
         uses.retain(|&s| s != source);
         if on {
@@ -286,10 +305,18 @@ impl Settings {
 
     /// Without a choice yet, start with the time and whatever is set up or in a message already.
     pub fn guess_uses(&mut self, project: &Project) {
-        if self.uses.is_some() {
+        let checked = std::mem::replace(&mut self.uses_checked, true);
+        if self.uses.is_some() && checked {
             return;
         }
         let in_messages: Vec<_> = project.clips.iter().flat_map(|c| template::sources(&c.text)).collect();
+        if self.uses.is_some() {
+            // Heart rate already was off without it.
+            for source in Source::ALL.into_iter().filter(|s| *s != Source::Heart && in_messages.contains(s)) {
+                self.set_uses(source, true);
+            }
+            return;
+        }
         let used = |s: &Source| match s {
             Source::Time => true,
             Source::Heart => self.heart_rate && in_messages.contains(s),
@@ -514,7 +541,24 @@ mod tests {
         // Bluetooth stays off for someone who turned it off.
         assert_eq!(with(r#"{"heart_rate":false}"#), [Source::Time, Source::Computer]);
         // A choice is never overruled.
-        assert!(with(r#"{"uses":[]}"#).is_empty());
+        assert!(with(r#"{"uses":[],"uses_checked":true}"#).is_empty());
+        // It used to only hide things, so what messages have stays on.
+        assert_eq!(with(r#"{"uses":["Time"]}"#), [Source::Time, Source::Computer]);
+    }
+
+    #[test]
+    fn custom_extensions_are_kept_apart() {
+        let mut s = Settings::default();
+        for source in [Source::Music, Source::Custom("x")] {
+            s.set_uses(source, true);
+            s.set_uses(source, true);
+            assert!(s.uses(source));
+        }
+        assert_eq!((s.uses.as_deref(), s.extensions.len()), (Some(&[Source::Music][..]), 1));
+        let loaded: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert!(loaded.uses(Source::Custom("x")));
+        s.set_uses(Source::Custom("x"), false);
+        assert!(!s.uses(Source::Custom("x")));
     }
 
     #[test]

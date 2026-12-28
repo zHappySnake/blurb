@@ -1,0 +1,13 @@
+{
+  "name": "Dice roll",
+  "about": "A new number every few seconds",
+  "author": "",
+  "version": "1.0",
+  "every": 10,
+  "variables": [
+    { "name": "Dice", "label": "Dice roll", "description": "A number from 1 to 6, or as many sides as you set" }
+  ],
+  "settings": [
+    { "key": "sides", "label": "Sides", "default": "6" }
+  ]
+}

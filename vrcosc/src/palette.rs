@@ -3,11 +3,11 @@
 
 use crate::emoji::EmojiPicker;
 use crate::model::Settings;
-use crate::template::{self, Source, VARIABLES, VarInfo};
-use crate::{api, headset, heart, music, slimevr, theme, weather, ytmdesktop};
+use crate::template::{self, Source, VarInfo};
+use crate::{api, extension_menu, extensions, headset, heart, music, slimevr, theme, weather, ytmdesktop};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, RichText, ScrollArea, Sense, TextEdit, Vec2, WidgetInfo,
-    Role, text::{LayoutJob, TextFormat},
+    Role, text::LayoutJob,
 };
 
 const ROW_H: f32 = 27.0;
@@ -44,6 +44,10 @@ impl Default for Palette {
 fn status(source: Source) -> Option<(String, Color32)> {
     let waiting = |s: &str| (s.to_owned(), theme::MUTED);
     Some(match source {
+        Source::Custom(id) => match extensions::report(id)? {
+            r if !r.ready => waiting("Starting…"),
+            r => (r.error?, theme::WARN),
+        },
         Source::Time | Source::Computer => return None,
         Source::Weather => match weather::get(None) {
             None => waiting("Type your city above to use these."),
@@ -106,14 +110,16 @@ impl Palette {
         let query = self.search.trim().to_lowercase();
         if !query.is_empty() {
             let has = |text: &str| text.to_lowercase().contains(&query);
-            let found: Vec<_> = VARIABLES.iter().filter(|v| has(v.name) || has(v.label) || has(v.description)).collect();
+            let found: Vec<_> = template::variables().into_iter().filter(|v| has(v.name) || has(v.label) || has(v.description)).collect();
             if found.is_empty() {
                 ui.label(RichText::new("Nothing with that name.").small().color(theme::MUTED));
             }
             return list(ui, "found", found.into_iter());
         }
 
-        let used: Vec<_> = Source::ALL.into_iter().filter(|&s| settings.uses(s)).collect();
+        let custom = extensions::loaded().into_iter().filter(|e| e.problem.is_none()).map(|e| Source::Custom(e.id));
+        let all: Vec<_> = Source::ALL.into_iter().chain(custom).collect();
+        let used: Vec<_> = all.iter().copied().filter(|&s| settings.uses(s)).collect();
         if let Tab::Source(s) = self.tab
             && !used.contains(&s)
         {
@@ -121,7 +127,7 @@ impl Palette {
         }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(2.0, 2.0);
-            let more = (used.len() < Source::ALL.len() || self.tab == Tab::More).then_some(Tab::More);
+            let more = (used.len() < all.len() || self.tab == Tab::More).then_some(Tab::More);
             for tab in used.into_iter().map(Tab::Source).chain(more) {
                 let (label, color) = match tab {
                     Tab::More => ("More…", theme::TEXT),
@@ -139,13 +145,17 @@ impl Palette {
 
         match self.tab {
             Tab::More => {
-                ScrollArea::vertical().id_salt("more").auto_shrink([false, false]).show(ui, |ui| choices(ui, settings));
+                ScrollArea::vertical().id_salt("more").auto_shrink([false, false]).show(ui, |ui| {
+                    extension_menu::built_in(ui, settings);
+                    extension_menu::custom(ui, settings);
+                });
                 None
             }
             Tab::Source(source) => {
                 setup(ui, source, settings);
                 let rare = |v: &VarInfo| RARE.contains(&v.name);
-                let all = || VARIABLES.iter().filter(move |v| v.source == source);
+                let variables = template::variables();
+                let all = || variables.iter().copied().filter(move |v| v.source == source);
                 let show_all = &mut self.show_all;
                 ScrollArea::vertical().id_salt(source.label()).auto_shrink([false, false]).show(ui, |ui| {
                     let picked = rows(ui, all().filter(|v| *show_all || !rare(v)));
@@ -172,19 +182,6 @@ impl Palette {
     }
 }
 
-/// Which kinds of live info to use. What isn't ticked stays out of the way.
-pub fn choices(ui: &mut egui::Ui, settings: &mut Settings) {
-    for source in Source::ALL {
-        let mut on = settings.uses(source);
-        let mut label = LayoutJob::default();
-        label.append(source.label(), 0.0, TextFormat::simple(FontId::proportional(14.0), theme::source(source)));
-        label.append(&format!("\n{}", source.about()), 0.0, TextFormat::simple(FontId::proportional(12.0), theme::MUTED));
-        if ui.checkbox(&mut on, label).changed() {
-            settings.set_uses(source, on);
-        }
-    }
-}
-
 fn list(ui: &mut egui::Ui, id: &str, vars: impl Iterator<Item = &'static VarInfo>) -> Option<&'static VarInfo> {
     ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| rows(ui, vars)).inner
 }
@@ -201,6 +198,7 @@ fn setup(ui: &mut egui::Ui, source: Source, settings: &mut Settings) {
             });
         }
         Source::Music => ytmdesktop_setup(ui),
+        Source::Custom(id) => extension_menu::fields(ui, id, settings),
         _ => {}
     }
     let tip = match source {
@@ -282,6 +280,7 @@ fn rows(ui: &mut egui::Ui, vars: impl Iterator<Item = &'static VarInfo>) -> Opti
             painter.text(Pos2::new(rect.min.x + 8.0, y), Align2::LEFT_CENTER, v.label, FontId::proportional(14.0), theme::source(v.source));
         let (value, color) = match template::value(v.name) {
             Some(value) => (value, theme::TEXT),
+            None if !extensions::on(v.source) => (format!("turns on {}", v.source.label()), theme::MUTED),
             None => ("nothing right now".to_owned(), theme::MUTED),
         };
         let room = Rect::from_min_max(Pos2::new(name.max.x + 16.0, rect.min.y), rect.max - Vec2::new(8.0, 0.0));
@@ -307,6 +306,6 @@ mod tests {
 
     #[test]
     fn rare_ones_exist() {
-        assert!(RARE.iter().all(|name| VARIABLES.iter().any(|v| v.name == *name)));
+        assert!(RARE.iter().all(|name| template::built_in(name).is_some()));
     }
 }

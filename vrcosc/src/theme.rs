@@ -32,6 +32,7 @@ pub fn source(s: Source) -> Color32 {
         Source::Trackers => Color32::from_rgb(0xD0, 0xA8, 0xDC),
         Source::Headset => Color32::from_rgb(0xA9, 0xB0, 0xF0),
         Source::Computer => Color32::from_rgb(0x7F, 0xCB, 0xC4),
+        Source::Custom(_) => Color32::from_rgb(0xEC, 0x9F, 0xC6),
     }
 }
 

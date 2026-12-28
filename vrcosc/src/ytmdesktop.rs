@@ -6,6 +6,7 @@
 //! request every 5 seconds, so that's used just for the song at connect.
 
 use crate::api::{Song, SongUpdate};
+use crate::{extensions, template::Source};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -102,6 +103,9 @@ fn run() {
     let mut last_try: Option<Instant> = None;
     loop {
         std::thread::sleep(TICK);
+        if !extensions::on(Source::Music) {
+            continue;
+        }
         let (ask, token) = {
             let mut s = STATE.lock().unwrap();
             (std::mem::take(&mut s.ask), s.token.clone())
@@ -135,7 +139,7 @@ fn run() {
         {
             let current = || {
                 let s = STATE.lock().unwrap();
-                !s.ask && s.token.as_ref() == Some(&token)
+                !s.ask && s.token.as_ref() == Some(&token) && extensions::on(Source::Music)
             };
             let result = session(SERVER, &token, &current, |song| {
                 let mut s = STATE.lock().unwrap();

@@ -4,8 +4,8 @@
 use crate::emoji::{insert_at_cursor, wrap_selection};
 use crate::model::{MAX_CHARS, MAX_LINES, MIN_CLIP, Project, Settings};
 use crate::palette::Palette;
-use crate::template::{self, Source, Token, VARIABLES, VarInfo};
-use crate::theme;
+use crate::template::{self, Source, Token, VarInfo};
+use crate::{extensions, theme};
 use eframe::egui::{
     self, Align, Area, Color32, DragValue, FontId, Frame, Id, Key, Layout, Margin, Modifiers, Order, Popup, Rect,
     RectAlign, Response, RichText, ScrollArea, Stroke, TextEdit,
@@ -57,17 +57,24 @@ pub fn options(ui: &mut egui::Ui, project: &mut Project, id: u64) -> Option<Acti
 }
 
 /// Why a source has nothing to show.
-fn missing(source: Source, settings: &Settings) -> &'static str {
-    match source {
+fn missing(source: Source, settings: &Settings) -> String {
+    if !settings.uses(source) {
+        return format!("{} is turned off.", source.label());
+    }
+    let why = match source {
         Source::Music => "No song is playing.",
         Source::Weather if settings.weather_location.trim().is_empty() => "The weather needs your city.",
         Source::Weather => "There's no weather yet.",
-        Source::Heart if !settings.uses(source) => "Heart rate is turned off.",
         Source::Heart => "There's no heart rate yet.",
         Source::Trackers => "No SlimeVR trackers found.",
         Source::Headset => "There's no headset battery yet.",
         Source::Time | Source::Computer => "Your computer doesn't report all of this.",
-    }
+        Source::Custom(id) => match extensions::report(id) {
+            Some(r) if r.error.is_some() => return format!("{} has a problem.", source.label()),
+            _ => return format!("{} has nothing to show right now.", source.label()),
+        },
+    };
+    why.to_owned()
 }
 
 fn text_id(clip: u64) -> Id {
@@ -86,7 +93,7 @@ fn unfinished(text: &str, cursor: usize) -> Option<(usize, String)> {
 /// matches.
 fn suggestions(typed: &str, uses: impl Fn(Source) -> bool) -> Vec<&'static VarInfo> {
     let typed = typed.to_lowercase();
-    let mut found: Vec<_> = VARIABLES.iter().filter(|v| v.name.to_lowercase().contains(&typed) || v.label.to_lowercase().contains(&typed)).collect();
+    let mut found: Vec<_> = template::variables().into_iter().filter(|v| v.name.to_lowercase().contains(&typed) || v.label.to_lowercase().contains(&typed)).collect();
     if found.iter().any(|v| uses(v.source)) {
         found.retain(|v| uses(v.source));
     }
@@ -229,15 +236,19 @@ impl Editor {
             for source in without_data(&text) {
                 ui.horizontal_wrapped(|ui| {
                     let hide = template::hide_missing(&text, source);
-                    let mut why = missing(source, settings).to_owned();
+                    let mut why = missing(source, settings);
                     if hide.is_none() {
                         why += " That part stays hidden until there is.";
                     }
                     ui.label(RichText::new(why).small().color(theme::WARN));
-                    if source != Source::Computer && ui.small_button("Set up").clicked() {
+                    let off = !settings.uses(source);
+                    let label = if off { "Turn on" } else { "Set up" };
+                    if (off || source != Source::Computer) && ui.small_button(label).clicked() {
                         settings.set_uses(source, true);
                         palette.open(source);
-                        Popup::open_id(ui.ctx(), live_menu);
+                        if !matches!(source, Source::Time | Source::Computer) {
+                            Popup::open_id(ui.ctx(), live_menu);
+                        }
                     }
                     if let Some(hidden) = hide
                         && ui.small_button("Hide this line when empty").clicked()
@@ -328,7 +339,9 @@ impl Editor {
                 for (i, v) in found.iter().enumerate() {
                     let mut job = LayoutJob::default();
                     job.append(v.label, 0.0, TextFormat::simple(FontId::proportional(14.0), theme::source(v.source)));
-                    let value = template::value(v.name).unwrap_or_else(|| "nothing right now".into());
+                    let value = template::value(v.name).unwrap_or_else(|| {
+                        if extensions::on(v.source) { "nothing right now".into() } else { format!("turns on {}", v.source.label()) }
+                    });
                     job.append(&value, 12.0, TextFormat::simple(FontId::proportional(13.0), theme::MUTED));
                     let fill = if i == self.highlighted { theme::RAISED_HOVER } else { Color32::TRANSPARENT };
                     let row = ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {

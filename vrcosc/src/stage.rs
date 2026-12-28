@@ -18,6 +18,8 @@ const HORIZON: f32 = 0.8;
 pub struct Output {
     /// The settings button.
     pub settings: Response,
+    /// The extensions button.
+    pub extensions: Response,
     /// Where Start and the button below it are.
     pub start: Rect,
 }
@@ -65,7 +67,13 @@ pub fn show(ui: &mut egui::Ui, s: &mut Shared, pos: f64) -> Output {
         })
         .inner;
     let below = Rect::from_min_size(right.left_bottom() + Vec2::new(0.0, 8.0), Vec2::new(SIDE, 30.0));
-    update_button(ui, below);
+    let extensions = ui
+        .scope_builder(UiBuilder::new().max_rect(below).layout(Layout::right_to_left(Align::Center)), |ui| {
+            ui.add(Button::new("Extensions").min_size(Vec2::new(0.0, 30.0)))
+        })
+        .inner
+        .on_hover_text("Turn live info on and off, and add your own");
+    update_button(ui, below.translate(Vec2::new(0.0, 38.0)));
 
     let (caption, color) = if let Some(err) = error {
         (format!("Can't send: {err}"), theme::WARN)
@@ -81,7 +89,7 @@ pub fn show(ui: &mut egui::Ui, s: &mut Shared, pos: f64) -> Output {
         Pos2::new(inner.max.x - SIDE - 10.0, rect.max.y),
     );
     bubble(ui, middle, &template::render_layers(&s.project.texts_at(pos)), &caption, color);
-    Output { settings, start: start.union(below) }
+    Output { settings, extensions, start: start.union(below) }
 }
 
 /// What to try when the bubble doesn't show up in VRChat. The app can't tell by itself, since VRChat never answers.
@@ -108,7 +116,7 @@ pub fn troubleshooting(ui: &mut egui::Ui, set: &mut Settings) {
     }
 }
 
-/// Shown below the settings button while there is a newer version.
+/// Shown below the other buttons while there is a newer version.
 fn update_button(ui: &mut egui::Ui, rect: Rect) {
     use update::Install;
     let update::Status::Available(release) = update::status() else { return };

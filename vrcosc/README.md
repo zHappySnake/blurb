@@ -24,7 +24,7 @@ From top to bottom, the window shows:
 
 Writing a message:
 
-- The welcome tour asks what you want to show, and the app leaves out the rest. Change it under **More…** in **Add live info**, or **Settings → What I use**. Searching finds everything, and adding something turns it on.
+- The welcome tour asks what you want to show, and the app leaves out the rest. Change it any time under [**Extensions**](#extensions).
 - **Add live info** has the time, your song, the weather and more, with their current values. It also has the setup for weather and YTMDesktop.
 - You can also type `{{` for a list. Use the arrow keys and **Enter**, or click one. A misspelled variable is underlined.
 - If something has no data, such as a song while nothing plays, the app says so and offers to hide that line while it's empty.
@@ -54,9 +54,18 @@ For messages that overlap, pauses and exact times, turn on **Settings → Use th
 
 The project autosaves to `~/.config/vrcosc/project.json`.
 
+## Extensions
+
+Everything live comes from an extension: **Time**, **Weather**, **Music**, **Heart rate**, **Trackers**, **Headset** and **Computer** are built in. Click **Extensions** below **Settings** to turn them on and off.
+
+- One that's off does nothing in the background, and its variables stay empty in your messages. The app says so below the text, and **Turn on** brings it back.
+- Searching in **Add live info** finds all the built-in ones, and picking something from one turns it on.
+- **Custom** extensions add more. Put the extension's folder into the extensions folder (**Open folder**), click **Reload** and tick it. They're off until you do, and the menu shows which websites each one connects to.
+- To write your own, see [Making extensions](https://github.com/zHappySnake/vrcosctextthingymabob/blob/master/docs/extensions.md).
+
 ## Updates
 
-The app asks GitHub for the newest release when it starts and then once a day. If there is a newer version, an **Update** button appears below **Settings**. One click downloads it, puts it in place of the version you have, and restarts the app.
+The app asks GitHub for the newest release when it starts and then once a day. If there is a newer version, an **Update** button appears below **Extensions**. One click downloads it, puts it in place of the version you have, and restarts the app.
 
 - The download is checked against the checksum GitHub lists for it. If anything fails, the version you have stays as it was.
 - The app needs permission to replace its own file. If it's in a system folder, download the new version yourself.
@@ -123,7 +132,7 @@ Put `[[` and `]]` around text to hide it while a variable inside has no data. `[
 
 1. Make sure Bluetooth is running on this computer. On Linux: `sudo systemctl enable --now bluetooth` (needs `bluez`).
 2. Open HeartCast on the watch and the iPhone and start broadcasting. Keep it open on the iPhone.
-3. Open the **Heart rate** tab in **Add live info**. If there is no such tab, tick **Heart rate** under **More…**. Bluetooth is only used while it's ticked. The app connects by itself, and reconnects if the signal drops.
+3. Open the **Heart rate** tab in **Add live info**. If there is no such tab, turn on **Heart rate** under **Extensions**. Bluetooth is only used while it's on. The app connects by itself, and reconnects if the signal drops.
 
 The app uses the standard Bluetooth Heart Rate service (`0x180D`), so chest straps and other broadcaster apps work too. It connects to the first sensor it finds. Without a reading for 30 seconds the variable shows `N/A`.
 
@@ -178,6 +187,9 @@ A song the extension stops updating is dropped after 90 seconds. The **Music** t
 | `src/osc.rs` | OSC message encoder and UDP sender (no dependencies) |
 | `src/model.rs` | Project, clips, settings, playback clock |
 | `src/engine.rs` | Background OSC send loop |
+| `src/extensions.rs` | Which extensions are on, and finding and running custom ones |
+| `src/script.rs` | Lua sandbox for custom extensions |
+| `src/extension_menu.rs` | Extensions menu |
 | `src/template.rs` | `{{Variable}}` and `[[optional]]` rendering, chatbox limits |
 | `src/api.rs` | Local HTTP API for the browser extension |
 | `src/emoji.rs` | Emoji grid and insert-at-cursor helpers |

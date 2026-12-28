@@ -2,7 +2,7 @@
 //! that's being used, which keeps working. Runs once on first launch, and again from Settings.
 
 use crate::model::{Settings, Shared};
-use crate::palette;
+use crate::extension_menu;
 use crate::template::{self, Token};
 use crate::theme;
 use eframe::egui::{
@@ -56,7 +56,7 @@ const STEPS: [Step; 5] = [
     Step {
         title: "What do you want to show?",
         text: "Tick what you'd use. The app leaves out the rest. For just your own words, untick everything. You can change \
-               this any time.",
+               this any time under Extensions.",
         praise: "",
         done: |_, _| false,
         place: |_| None,
@@ -197,7 +197,7 @@ impl Tour {
                 ui.add(Label::new(step.text).wrap());
                 if i == CHOOSE {
                     ui.add_space(4.0);
-                    palette::choices(ui, settings);
+                    extension_menu::built_in(ui, settings);
                 }
                 if done {
                     ui.add(Label::new(RichText::new(step.praise).color(theme::OK)).wrap());

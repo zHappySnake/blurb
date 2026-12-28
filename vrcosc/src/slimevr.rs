@@ -4,6 +4,7 @@
 //! <https://github.com/SlimeVR/SolarXR-Protocol>). Runs on its own thread and reconnects by
 //! itself; `template::lookup` only reads the latest value.
 
+use crate::{extensions, template::Source};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -32,11 +33,19 @@ pub fn trackers() -> Option<Trackers> {
     *STATE.lock().unwrap()
 }
 
+fn enabled() -> bool {
+    extensions::on(Source::Trackers)
+}
+
 pub fn spawn() {
     std::thread::Builder::new()
         .name("slimevr".into())
         .spawn(|| {
             loop {
+                if !enabled() {
+                    std::thread::sleep(Duration::from_millis(500));
+                    continue;
+                }
                 // Failing is normal: SlimeVR just isn't running.
                 let _ = session();
                 *STATE.lock().unwrap() = None;
@@ -54,13 +63,14 @@ fn session() -> Result<(), Box<dyn std::error::Error>> {
     stream.set_write_timeout(Some(STALE_AFTER))?;
     let (mut socket, _) = tungstenite::client(format!("ws://{addr}/"), stream)?;
     socket.send(Message::binary(START_DATA_FEED))?;
-    loop {
+    while enabled() {
         if let Message::Binary(data) = socket.read()?
             && let Some(trackers) = parse(&data)
         {
             *STATE.lock().unwrap() = Some(trackers);
         }
     }
+    Ok(())
 }
 
 /// A SolarXR `MessageBundle` with one `StartDataFeed`: at most every 1000 ms, device data plus

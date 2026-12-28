@@ -1,6 +1,7 @@
 //! System stats (CPU, RAM, GPU, ...) sampled once a second on a background thread.
 //! `template::lookup` reads the latest snapshot, so rendering never blocks on the OS.
 
+use crate::{extensions, template::Source};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use sysinfo::{Components, CpuRefreshKind, Gpus, MemoryRefreshKind, RefreshKind, System};
@@ -73,6 +74,9 @@ fn run() {
     loop {
         // CPU usage is the delta between two refreshes, so sleep first.
         std::thread::sleep(INTERVAL.max(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL));
+        if !extensions::on(Source::Computer) {
+            continue;
+        }
         sys.refresh_cpu_usage();
         sys.refresh_memory();
         if let Some(c) = components.as_mut() {

@@ -15,8 +15,9 @@ Show your own messages, the song you're listening to, the time and more in your 
 - **Heart rate**, from an [Apple Watch or a Bluetooth chest strap](vrcosc/README.md#heart-rate)
 - **Battery** of your [SlimeVR trackers](vrcosc/README.md#slimevr-trackers) and [VR headset](vrcosc/README.md#headset-battery)
 - **Your computer**: CPU, GPU and memory use
+- **Anything else**, with [custom extensions](docs/extensions.md)
 
-Pick what you want from **Add live info**, which shows each value as it is right now:
+Turn on what you use under **Extensions**, then pick from **Add live info**, which shows each value as it is right now:
 
 ![The Add live info menu open on the Music tab, listing the song, artist and progress bar with their current values](docs/images/live-info.png)
 
@@ -72,4 +73,4 @@ This works with the Spotify **web player** in Chrome or another Chromium browser
 
 The code in this repository was mostly written by AI, but has been verified by a human.
 
-To build it yourself or change it, see [CONTRIBUTING.md](CONTRIBUTING.md).
+To add your own live info, see [Making extensions](docs/extensions.md). To build it yourself or change it, see [CONTRIBUTING.md](CONTRIBUTING.md).
