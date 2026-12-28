@@ -28,7 +28,14 @@
   pre { margin: 6px 0 0; padding: 8px; border-radius: 6px; background: color-mix(in srgb, var(--fg) 6%, transparent);
         max-height: 160px; overflow: auto; font-size: 11px; white-space: pre-wrap; word-break: break-all; }
   label.switch { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-  input[type=checkbox] { accent-color: var(--accent); margin: 0; }
+  .switch input { appearance: none; box-sizing: border-box; width: 32px; height: 18px; margin: 0; padding: 3px;
+                  border-radius: 9px; background: var(--muted); cursor: pointer; transition: background .15s; }
+  .switch input::before { content: ""; display: block; width: 12px; height: 12px; border-radius: 50%;
+                          background: #fff; transition: transform .15s; }
+  .switch input:checked { background: var(--accent); }
+  .switch input:checked::before { transform: translateX(14px); }
+  .switch input:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { .switch input, .switch input::before { transition: none; } }
   a { color: inherit; }
 </style>
 </head>
@@ -36,7 +43,7 @@
 <main>
   <div class="row">
     <h1>VRCOSC Spotify Bridge</h1>
-    <label class="switch"><input type="checkbox" id="enabled"> On</label>
+    <label class="switch"><input type="checkbox" role="switch" id="enabled"> On</label>
   </div>
 
   <div class="status"><span class="dot" id="appDot"></span><span id="appText">Checking the VRCOSC app…</span></div>
