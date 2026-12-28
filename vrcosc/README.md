@@ -25,7 +25,7 @@ From top to bottom, the window shows:
 Writing a message:
 
 - The welcome tour asks what you want to show, and the app leaves out the rest. Change it any time under [**Extensions**](#extensions).
-- **Add live info** has the time, your song, the weather and more, with their current values, and the setup for weather and YTMDesktop.
+- **Add live info** has the time, your song, the weather and more, with their current values.
 - You can also type `{{` for a list. Use the arrow keys and **Enter**, or click one. A misspelled variable is underlined.
 - If something has no data, such as a song while nothing plays, the app says so and offers to hide that line while it's empty.
 - An empty message is a pause.
@@ -60,7 +60,8 @@ Everything live comes from an extension: **Time**, **Weather**, **Music**, **Hea
 
 - One that's off does nothing in the background, and its variables stay empty in your messages. The app says so below the text, and **Turn on** brings it back.
 - Searching in **Add live info** finds all the built-in ones, and picking something from one turns it on.
-- **Custom** extensions add more. Put the extension's folder into the extensions folder (**Open folder**), click **Reload** and switch it on. They're off until you do. Click one to see which websites it connects to, its settings and its log.
+- One with settings of its own, such as your city for the weather, also gets a page in **Settings** while it's on.
+- **Custom** extensions add more. Put the extension's folder into the extensions folder (**Open folder**), click **Reload** and switch it on. They're off until you do. Click one to see which websites it connects to and its log.
 - To write your own, see [Making extensions](https://github.com/zHappySnake/vrcosctextthingymabob/blob/master/docs/extensions.md).
 
 ## Updates
@@ -89,7 +90,7 @@ Write `{{Name}}` in a clip. Stats are sampled once a second in the background.
 |---|---|---|
 | `{{Time}}`, `{{Time12}}` | `14:05`, `2:05 PM` | Add a zone for another time zone: `{{Time\|Europe/Berlin}}` |
 | `{{Date}}`, `{{Weekday}}` | `2026-11-29`, `Sunday` | Also accept `\|Zone` |
-| `{{Weather}}`, `{{WeatherIcon}}`, `{{Condition}}` | `Overcast, 7°C`, `☁️`, `Overcast` | Set a location under **Extensions → Weather**, or pick one per variable: `{{Temp\|Tokyo}}` |
+| `{{Weather}}`, `{{WeatherIcon}}`, `{{Condition}}` | `Overcast, 7°C`, `☁️`, `Overcast` | Set a location under **Settings → Weather**, or pick one per variable: `{{Temp\|Tokyo}}` |
 | `{{Temp}}`, `{{FeelsLike}}`, `{{TempHigh}}`, `{{TempLow}}` | `7°C`, `4°C`, `7°C`, `1°C` | °C or °F, set in the Weather settings |
 | `{{Humidity}}`, `{{Wind}}` | `86`, `6 km/h` | Humidity in % |
 | `{{Sunrise}}`, `{{Sunset}}`, `{{WeatherPlace}}` | `07:57`, `15:54`, `Berlin, Germany` | Sun times are local to that place |
@@ -111,7 +112,7 @@ Write `{{Name}}` in a clip. Stats are sampled once a second in the background.
 Numbers have no units, to save chatbox characters. Write them yourself, for example `CPU {{CPU}}% · RAM {{RAMUsed}}/{{RAMTotal}} GB`.
 
 - Time zones use IANA names such as `Europe/Berlin`, `America/New_York` or `UTC`. A misspelled zone stays as written so you can spot it.
-- Weather comes from [Open-Meteo](https://open-meteo.com) (free, no key) and refreshes every 10 minutes. A location can be a city (`Berlin`), a city with a country or region to tell places apart (`Paris, US`, `Springfield, Illinois`), or coordinates (`52.52, 13.41`). Weather variables show `…` while loading and `N/A` if the place isn't found; **Extensions → Weather** says why.
+- Weather comes from [Open-Meteo](https://open-meteo.com) (free, no key) and refreshes every 10 minutes. A location can be a city (`Berlin`), a city with a country or region to tell places apart (`Paris, US`, `Springfield, Illinois`), or coordinates (`52.52, 13.41`). Weather variables show `…` while loading and `N/A` if the place isn't found; **Settings → Weather** says why.
 - With more than one GPU, the GPU stats use the one with the most VRAM. NVIDIA needs the proprietary driver (NVML); AMD works out of the box.
 - A stat your system doesn't report, like a missing temperature sensor, shows `N/A`.
 
@@ -160,7 +161,7 @@ Start your VR runtime on this computer; the app finds it by itself. For example,
 Song variables also work with [YTMDesktop](https://ytmdesktop.app), the YouTube Music desktop app:
 
 1. In YTMDesktop's settings, under **Integrations**, turn on **Companion server** and **Enable companion authorization**.
-2. Under **Extensions → Music**, open **I use YTMDesktop** and click **Connect YTMDesktop**.
+2. Turn on **Music** under **Extensions**. Under **Settings → Music**, open **I use YTMDesktop** and click **Connect YTMDesktop**.
 3. YTMDesktop asks whether to allow it. Check that both show the same code, and allow it within 30 seconds.
 
 You only do this once; after that it connects by itself. The access token is stored in `~/.config/vrcosc/ytmdesktop-token`. **Disconnect YTMDesktop** deletes it; to revoke it as well, remove vrcosc from **Authorized companions** in YTMDesktop.

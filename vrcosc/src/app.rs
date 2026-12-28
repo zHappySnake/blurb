@@ -5,6 +5,7 @@ use crate::editor::{self, Editor};
 use crate::messages::{self, Messages};
 use crate::model::{Clip, MIN_LENGTH, Project, SaveFile, Shared};
 use crate::palette::{self, Palette};
+use crate::template::Source;
 use crate::timeline::{NEW_CLIP_LEN, Timeline};
 use crate::tour::{self, Places, Progress, Tour};
 use crate::{extension_menu, extensions, heart, stage, template, theme, update, weather};
@@ -127,8 +128,7 @@ impl App {
         let (next, closed) = match dialog {
             Dialog::Settings(page) => dialog::show(ctx, "Settings", |ui| self.settings(ui, s, page)),
             Dialog::Extensions(_) => dialog::show(ctx, "Extensions", |ui| {
-                self.extension_menu.show(ui, &mut s.settings);
-                Some(dialog)
+                self.extension_menu.show(ui, &mut s.settings).or(Some(dialog))
             }),
             Dialog::LiveInfo => dialog::show(ctx, "Add live info", |ui| match self.palette.live(ui, &mut s.settings) {
                 Some(palette::Picked::Text(text)) => {
@@ -138,6 +138,7 @@ impl App {
                     None
                 }
                 Some(palette::Picked::Extensions) => Some(Dialog::Extensions(None)),
+                Some(palette::Picked::Settings(source)) => Some(Dialog::Settings(Page::Extension(source))),
                 None => Some(dialog),
             }),
         };
@@ -150,7 +151,15 @@ impl App {
 
     /// Returns the page to show next, or `None` to close.
     fn settings(&mut self, ui: &mut egui::Ui, s: &mut Shared, page: Page) -> Option<Dialog> {
+        let mut next = None;
         let mut stay = true;
+        let custom = extensions::loaded().into_iter().map(|e| Source::Custom(e.id));
+        let own: Vec<_> = Source::ALL.into_iter().chain(custom).filter(|&x| s.settings.uses(x) && palette::has_settings(x)).collect();
+        // It may have been removed or turned off.
+        let page = match page {
+            Page::Extension(source) if !own.contains(&source) => Page::Messages,
+            page => page,
+        };
         let (page, ()) = dialog::columns(
             ui,
             0.0,
@@ -159,6 +168,16 @@ impl App {
                 let mut chosen = page;
                 for p in Page::ALL {
                     if dialog::choice(ui, p == page, p.label(), theme::TEXT) {
+                        chosen = p;
+                    }
+                }
+                if !own.is_empty() {
+                    ui.add_space(10.0);
+                    dialog::heading(ui, "Extensions");
+                }
+                for &source in &own {
+                    let p = Page::Extension(source);
+                    if dialog::choice(ui, p == page, p.label(), theme::source(source)) {
                         chosen = p;
                     }
                 }
@@ -172,6 +191,15 @@ impl App {
                     ui.add_space(10.0);
                     dialog::heading(ui, "Connection");
                     stage::connection_settings(ui, &mut s.settings);
+                }
+                &Page::Extension(source) => {
+                    ui.label(egui::RichText::new(source.label()).font(theme::medium(17.0)).color(theme::source(source)));
+                    ui.add_space(4.0);
+                    ui.push_id(source.label(), |ui| palette::setup(ui, source, &mut s.settings));
+                    ui.add_space(10.0);
+                    if ui.link("What it can show").clicked() {
+                        next = Some(source);
+                    }
                 }
                 Page::Updates => stage::update_settings(ui, &mut s.settings),
                 Page::Help => {
@@ -191,6 +219,10 @@ impl App {
                 }
             },
         );
+        if let Some(source) = next {
+            self.extension_menu.selected = source;
+            return Some(Dialog::Extensions(Some(source)));
+        }
         stay.then_some(Dialog::Settings(page))
     }
 
@@ -341,6 +373,8 @@ impl App {
                 }
             }
             Some(editor::Action::LiveInfo) => self.open(Dialog::LiveInfo),
+            // Straight to what there is to fill in.
+            Some(editor::Action::SetUp(source)) if palette::has_settings(source) => self.open(Dialog::Settings(Page::Extension(source))),
             Some(editor::Action::SetUp(source)) => self.open(Dialog::Extensions(Some(source))),
             None => {}
         }
@@ -431,7 +465,7 @@ impl eframe::App for App {
         s.settings.timeline |= !s.project.is_list();
         let timeline_view = s.settings.timeline;
 
-        heart::set_enabled(s.settings.uses(template::Source::Heart));
+        heart::set_enabled(s.settings.uses(Source::Heart));
 
         let touring = self.tour.running();
         self.tour.keys(&ctx);

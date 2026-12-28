@@ -1,6 +1,6 @@
 //! The Extensions dialog: turning live info on and off, both what's built in and custom extensions, and setting it up.
 
-use crate::dialog;
+use crate::dialog::{self, Dialog, Page};
 use crate::extensions::{self, Extension};
 use crate::model::Settings;
 use crate::palette;
@@ -23,7 +23,8 @@ impl Default for Menu {
 }
 
 impl Menu {
-    pub fn show(&mut self, ui: &mut egui::Ui, settings: &mut Settings) {
+    /// Returns the dialog to go to, if another one was asked for.
+    pub fn show(&mut self, ui: &mut egui::Ui, settings: &mut Settings) -> Option<Dialog> {
         let custom = extensions::loaded();
         // It may have been removed.
         if let Source::Custom(id) = self.selected
@@ -34,7 +35,7 @@ impl Menu {
         let mut selected = self.selected;
         let bottom = if self.error.is_some() { 66.0 } else { 42.0 };
         let shared = std::cell::RefCell::new(settings);
-        dialog::columns(
+        let (_, set_up) = dialog::columns(
             ui,
             bottom,
             |s: &Source| Id::unique(("extension", s.label())),
@@ -56,7 +57,7 @@ impl Menu {
             },
             |ui, &source| {
                 let settings = &mut **shared.borrow_mut();
-                ui.push_id(source.label(), |ui| details(ui, source, settings));
+                ui.push_id(source.label(), |ui| details(ui, source, settings)).inner
             },
         );
         self.selected = selected;
@@ -89,6 +90,7 @@ impl Menu {
         if let Some(e) = &self.error {
             ui.label(RichText::new(e).small().color(theme::WARN));
         }
+        set_up.then_some(Dialog::Settings(Page::Extension(selected)))
     }
 }
 
@@ -111,7 +113,8 @@ fn row(ui: &mut egui::Ui, source: Source, works: bool, selected: &mut Source, se
     });
 }
 
-fn details(ui: &mut egui::Ui, source: Source, settings: &mut Settings) {
+/// Returns whether its settings were asked for.
+fn details(ui: &mut egui::Ui, source: Source, settings: &mut Settings) -> bool {
     let ext = if let Source::Custom(id) = source { extensions::get(id) } else { None };
     ui.label(RichText::new(source.label()).font(theme::medium(17.0)).color(theme::source(source)));
     if !source.about().is_empty() {
@@ -121,13 +124,14 @@ fn details(ui: &mut egui::Ui, source: Source, settings: &mut Settings) {
         about(ui, ext);
         if let Some(problem) = &ext.problem {
             theme::paragraph(ui, RichText::new(problem).color(theme::WARN));
-            return;
+            return false;
         }
     }
     ui.add_space(6.0);
     let on = settings.uses(source);
+    let mut set_up = false;
     if on {
-        palette::setup(ui, source, settings);
+        set_up = palette::state(ui, source);
     } else {
         theme::paragraph(ui, RichText::new("It's off, so it does nothing and stays empty in your messages.").color(theme::MUTED));
         let button = egui::Button::new(RichText::new("Turn on").color(theme::WELL)).fill(theme::TEXT);
@@ -141,7 +145,9 @@ fn details(ui: &mut egui::Ui, source: Source, settings: &mut Settings) {
     let custom = ext.iter().flat_map(|e| e.variables.iter().copied());
     palette::rows(ui, builtin.chain(custom), false);
 
-    let Some(report) = ext.filter(|_| on).and_then(|e| extensions::report(e.id)).filter(|r| !r.log.is_empty()) else { return };
+    let Some(report) = ext.filter(|_| on).and_then(|e| extensions::report(e.id)).filter(|r| !r.log.is_empty()) else {
+        return set_up;
+    };
     ui.add_space(8.0);
     dialog::heading(ui, "Log");
     egui::Frame::new().fill(theme::WELL).corner_radius(theme::RADIUS).inner_margin(8.0).show(ui, |ui| {
@@ -151,6 +157,7 @@ fn details(ui: &mut egui::Ui, source: Source, settings: &mut Settings) {
             }
         });
     });
+    set_up
 }
 
 fn about(ui: &mut egui::Ui, ext: &Extension) {

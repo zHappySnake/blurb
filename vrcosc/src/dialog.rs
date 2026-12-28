@@ -26,9 +26,12 @@ pub enum Page {
     VrChat,
     Updates,
     Help,
+    /// The settings of an extension.
+    Extension(Source),
 }
 
 impl Page {
+    /// The app's own.
     pub const ALL: [Self; 4] = [Self::Messages, Self::VrChat, Self::Updates, Self::Help];
 
     pub fn label(self) -> &'static str {
@@ -37,6 +40,7 @@ impl Page {
             Self::VrChat => "VRChat",
             Self::Updates => "Updates",
             Self::Help => "Help",
+            Self::Extension(source) => source.label(),
         }
     }
 }

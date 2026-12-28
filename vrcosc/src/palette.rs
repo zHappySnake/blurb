@@ -40,6 +40,8 @@ pub enum Picked {
     Text(String),
     /// They want to turn on something else.
     Extensions,
+    /// They want to change the settings of this one.
+    Settings(Source),
 }
 
 /// Connection state of a source: a line of text and its colour.
@@ -52,7 +54,7 @@ fn status(source: Source) -> Option<(String, Color32)> {
         },
         Source::Time | Source::Computer => return None,
         Source::Weather => match weather::get(None) {
-            None => waiting("Type your city above to use these."),
+            None => waiting("No city entered yet."),
             Some(weather::Entry::Loading) => waiting("Fetching the weather…"),
             Some(weather::Entry::Ready(w)) => (format!("Weather for {}", w.place), theme::OK),
             Some(weather::Entry::Failed(e)) => (e, theme::WARN),
@@ -114,7 +116,7 @@ impl Palette {
         }
         let current = self.source;
         let show_all = &mut self.show_all;
-        let mut more = false;
+        let (mut more, mut set_up) = (false, false);
         let (clicked, picked) = dialog::columns(
             ui,
             0.0,
@@ -145,7 +147,7 @@ impl Palette {
                     return None;
                 }
                 let source = clicked.unwrap_or(current);
-                ui.push_id(source.label(), |ui| setup(ui, source, settings));
+                set_up = state(ui, source);
                 let variables = template::variables();
                 let all = || variables.iter().copied().filter(|v| v.source == source);
                 let rare = |v: &VarInfo| RARE.contains(&v.name);
@@ -162,6 +164,9 @@ impl Palette {
         if let Some(source) = clicked {
             self.source = source;
             self.search.clear();
+        }
+        if set_up {
+            return Some(Picked::Settings(self.source));
         }
         if more {
             return Some(Picked::Extensions);
@@ -183,7 +188,24 @@ impl Palette {
     }
 }
 
-/// What a source needs to work, and how it's doing.
+/// Whether there's a page for it in Settings.
+pub fn has_settings(source: Source) -> bool {
+    match source {
+        Source::Weather | Source::Music => true,
+        Source::Custom(id) => extensions::get(id).is_some_and(|e| e.problem.is_none() && !e.manifest.settings.is_empty()),
+        _ => false,
+    }
+}
+
+/// How a source is doing, and a button for its settings if it has any. Returns whether that was clicked.
+pub fn state(ui: &mut egui::Ui, source: Source) -> bool {
+    status_line(ui, source);
+    let clicked = has_settings(source) && ui.button("Settings").clicked();
+    ui.add_space(4.0);
+    clicked
+}
+
+/// A source's page in Settings.
 pub fn setup(ui: &mut egui::Ui, source: Source, settings: &mut Settings) {
     match source {
         Source::Weather => {
@@ -199,6 +221,11 @@ pub fn setup(ui: &mut egui::Ui, source: Source, settings: &mut Settings) {
         Source::Custom(id) => extension_menu::fields(ui, id, settings),
         _ => {}
     }
+    ui.add_space(4.0);
+    status_line(ui, source);
+}
+
+fn status_line(ui: &mut egui::Ui, source: Source) {
     let tip = match source {
         Source::Time => Some("For another time zone, add it like this: {{Time|Europe/Berlin}}."),
         Source::Computer => Some("Only the number is added, so type % or GB after it yourself."),
@@ -207,7 +234,6 @@ pub fn setup(ui: &mut egui::Ui, source: Source, settings: &mut Settings) {
     if let Some((text, color)) = status(source).or(tip.map(|t| (t.to_owned(), theme::MUTED))) {
         ui.add(egui::Label::new(RichText::new(text).small().color(color)).wrap());
     }
-    ui.add_space(4.0);
 }
 
 /// Connect button for YTMDesktop, and how that's going.

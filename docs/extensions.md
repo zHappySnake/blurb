@@ -44,7 +44,7 @@ There are two [examples](../examples/extensions): [dice](../examples/extensions/
 | `about`, `author`, `version` | Optional, shown under **Extensions** |
 | `hosts` | The websites it may connect to, without `https://`. Each one has to be listed in full, so `example.com` doesn't include `api.example.com`. People see this list before turning it on |
 | `every` | Seconds between updates, from 1. The default is 5 |
-| `settings` | Text fields in the app. `"secret": true` hides what's typed |
+| `settings` | Text fields. With at least one, the extension gets its own page in **Settings** while it's on. `key` is its name in `main.lua`, `label` is shown next to it, `hint` is shown while it's empty, and `default` is what it starts with. `"secret": true` hides what's typed |
 
 Only `name` and `variables` are required.
 
