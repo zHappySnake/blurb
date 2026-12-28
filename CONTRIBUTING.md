@@ -12,6 +12,13 @@ Spotify Web Player ──(content script)──► extension service worker
 
 The app is the server because a browser extension can't open a listening port.
 
+## Issues and pull requests
+
+- Found a bug or have an idea? [Open an issue](https://github.com/zHappySnake/vrcosctextthingymabob/issues/new/choose). For a bigger change, do that before you start on it.
+- Report security problems [privately](.github/SECURITY.md).
+- Keep a pull request to one change, and run the [tests](#test) first.
+- Leave the version numbers alone. They change with a [release](#release).
+
 ## Build
 
 ```sh

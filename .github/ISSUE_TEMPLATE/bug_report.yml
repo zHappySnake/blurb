@@ -1,0 +1,67 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Nothing shows up in VRChat?** Click **Not showing up?** in the app while sending, and see the [common questions](https://github.com/zHappySnake/vrcosctextthingymabob#common-questions) first.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Also say what you expected instead. Screenshots help, and you can drag them in here.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can I make it happen?
+      placeholder: |
+        1. Add the current song to a message
+        2. Click Start sending
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: vrcosc version
+      description: Shown under **Settings → Updates**.
+      placeholder: 0.4.1
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows
+        - Linux
+        - macOS
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: What is it about?
+      multiple: true
+      options:
+        - Sending to VRChat
+        - Writing messages or the timeline
+        - Music (Spotify)
+        - Music (YTMDesktop)
+        - Weather
+        - Heart rate
+        - SlimeVR trackers
+        - Headset battery
+        - Computer stats
+        - Custom extensions
+        - Installing or updating
+        - Something else
+  - type: textarea
+    id: details
+    attributes:
+      label: Anything else?
+      description: |
+        For example your Linux distribution, headset and VR runtime, browser, heart rate sensor, or the log of a custom extension. Remove passwords and access tokens first.

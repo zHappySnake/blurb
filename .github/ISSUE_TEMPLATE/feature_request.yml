@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest new live info or another improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: For new live info, include an example of how it would look in the chatbox.
+      placeholder: "Show whether my headset is charging, like: ⚡ 64%"
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would you use it for?
+  - type: textarea
+    id: details
+    attributes:
+      label: Anything else?
+      description: For example the app or device it should work with, a link to its documentation, or how you get by without it now.
