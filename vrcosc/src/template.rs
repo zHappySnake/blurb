@@ -440,7 +440,7 @@ pub fn hide_missing(template: &str, source: Source) -> Option<String> {
 }
 
 /// Split at the first `[[section]]` into the text before, inside and after it.
-fn next_section(template: &str) -> Option<(&str, &str, &str)> {
+pub fn next_section(template: &str) -> Option<(&str, &str, &str)> {
     let (before, rest) = template.split_once("[[")?;
     let (section, after) = rest.split_once("]]")?;
     Some((before, section, after))

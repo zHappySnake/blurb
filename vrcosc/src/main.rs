@@ -3,6 +3,7 @@
 
 mod api;
 mod app;
+mod blocks;
 mod dialog;
 mod editor;
 mod emoji;
