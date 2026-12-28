@@ -30,6 +30,7 @@ mod timeline;
 mod tour;
 mod update;
 mod weather;
+mod whats_new;
 mod ytmdesktop;
 
 use eframe::egui;

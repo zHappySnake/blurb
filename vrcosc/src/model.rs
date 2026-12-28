@@ -254,6 +254,8 @@ pub struct Settings {
     pub timeline: bool,
     /// The last version of the welcome tour that was finished or skipped.
     pub tour_seen: u32,
+    /// The version that ran last, to tell what's new after an update. Empty in files from before this was kept.
+    pub version_seen: String,
 }
 
 impl Default for Settings {
@@ -276,6 +278,7 @@ impl Default for Settings {
             check_updates: true,
             timeline: false,
             tour_seen: 0,
+            version_seen: String::new(),
         }
     }
 }
