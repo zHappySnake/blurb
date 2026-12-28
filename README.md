@@ -1,64 +1,75 @@
 # vrcosc
 
-Tools for driving the VRChat chatbox over OSC.
+Show your own messages, the song you're listening to, the time and more in your VRChat chatbox. Write a few messages, click **Start sending**, and they take turns above your head.
 
-> **Disclaimer:** The code in this repository was mostly written by AI, but has been verified by a human.
+**[Download for Windows, Linux and macOS](https://github.com/zHappySnake/vrcosctextthingymabob/releases/latest)**
 
-| Project | What it is |
-|---|---|
-| [`vrcosc/`](vrcosc/README.md) | Desktop app (Rust + egui): a looping timeline of chatbox messages with `{{Variables}}` for time, system stats, heart rate, SlimeVR trackers, headset battery and the current song (Spotify or YTMDesktop) |
-| [`spotify-extension/`](spotify-extension/README.md) | Chrome extension that sends what's playing in the Spotify Web Player to the app |
+![vrcosc playing three messages in turn: a greeting, the current song with a progress bar, and the time with CPU and GPU usage](docs/images/demo.gif)
 
-```
-Spotify Web Player ──(content script)──► extension service worker
-        ──HTTP POST 127.0.0.1:9123──► vrcosc app ──OSC──► VRChat
-```
+## What it can show
 
-The app is the server because a browser extension can't open a listening port.
+- **Your own text**, with emoji
+- **Music**: song, artist and a progress bar, from Spotify in Chrome or [YTMDesktop](vrcosc/README.md#ytmdesktop)
+- **Time and date**, in any time zone
+- **Weather** in your city
+- **Heart rate**, from an [Apple Watch or a Bluetooth chest strap](vrcosc/README.md#heart-rate)
+- **Battery** of your [SlimeVR trackers](vrcosc/README.md#slimevr-trackers) and [VR headset](vrcosc/README.md#headset-battery)
+- **Your computer**: CPU, GPU and memory use
 
-## Download
+Pick what you want from **Add live info**, which shows each value as it is right now:
 
-Get the latest version from the [releases page](https://github.com/zHappySnake/vrcosctextthingymabob/releases).
+![The Add live info menu open on the Music tab, listing the song, artist and progress bar with their current values](docs/images/live-info.png)
 
-| System | File |
-|---|---|
-| Windows | `windows-x86_64` for most PCs, `windows-x86` for 32-bit, `windows-arm64` for ARM |
-| Linux | `linux-x86_64` or `linux-arm64`. Needs glibc 2.35 or newer and `libdbus` |
-| macOS 11 or newer | `macos-universal.dmg`, for Intel and Apple Silicon |
-| Chrome | `vrcosc-spotify-extension`. Unzip it, then follow [its README](spotify-extension/README.md) |
+If you want messages to overlap or start at exact times, switch to the timeline in **Settings**:
 
-To install:
+![The timeline view, with messages on two layers and a playhead](docs/images/timeline.png)
 
-- **Windows**: unzip and run `install.exe`. It adds vrcosc to the Start menu. Uninstall it like any other app, in Windows' settings.
-- **Linux**: extract and run `./install.sh`. It adds vrcosc to your app menu and `~/.local/bin`. `./uninstall.sh` removes it.
-- **macOS**: open the `.dmg` and drag VRCOSC onto Applications. To uninstall, move it to the Trash.
+## Install
 
-Windows and Linux don't ask for administrator rights, and uninstalling keeps your messages and settings. On both you can also run `vrcosc` from the unpacked folder without installing it.
+Get the file for your system from the [latest release](https://github.com/zHappySnake/vrcosctextthingymabob/releases/latest):
 
-After that, the app [updates itself](vrcosc/README.md#updates) when you click **Update**.
+| System | File to download | Then |
+|---|---|---|
+| Windows | `windows-x86_64` for most PCs, `windows-arm64` for ARM, `windows-x86` for 32-bit | Unzip it and run `install.exe` |
+| Linux | `linux-x86_64` or `linux-arm64` | Extract it and run `./install.sh` |
+| macOS 11 or newer | `macos-universal.dmg` | Open it and drag VRCOSC onto Applications |
 
-The apps aren't signed with a paid certificate, so Windows SmartScreen and macOS Gatekeeper warn on first start. On macOS, allow it under **System Settings → Privacy & Security**.
+**Windows or macOS shows a warning the first time.** The app isn't signed with a paid certificate. On Windows, click **More info**, then **Run anyway**. On macOS, allow it under **System Settings → Privacy & Security**.
 
-## Build
+Linux needs glibc 2.35 or newer and `libdbus`. Windows and Linux don't ask for administrator rights.
 
-```sh
-cargo run --release   # from the repo root (Cargo workspace)
-```
+When a new version is out, an **Update** button appears in the app. One click installs it.
 
-The extension needs no build step; see its README.
+## Get started
 
-## Test
+1. In VRChat, open the Action Menu and turn on **Options → OSC → Enabled**.
+2. Open vrcosc. A short tour helps you write your first message.
+3. Click **Start sending**. To try your messages without anyone seeing them, click **Preview** instead.
 
-```sh
-cargo test
-node --test spotify-extension/tests/*.test.js
-```
+The [full guide](vrcosc/README.md) covers everything else, including keyboard shortcuts and all the live info you can add.
 
-GitHub Actions runs both on every push.
+### Show your Spotify song
 
-## Release
+This works with the Spotify **web player** in Chrome or another Chromium browser, not with the Spotify desktop app.
 
-1. Set the same version in `vrcosc/Cargo.toml` and `spotify-extension/manifest.json`, run `cargo check` to update `Cargo.lock`, and commit.
-2. Tag it and push the tag: `git tag v0.1.0 && git push origin v0.1.0`
+1. Download `vrcosc-spotify-extension` from the [latest release](https://github.com/zHappySnake/vrcosctextthingymabob/releases/latest) and unzip it.
+2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the unzipped folder.
+3. With vrcosc running, open or reload [open.spotify.com](https://open.spotify.com) and play something.
 
-GitHub Actions then tests and builds every platform and publishes the release. To try the builds without publishing, run the **Release** workflow by hand.
+## Common questions
+
+**Nothing shows up in VRChat.** Turn OSC off and on again in the Action Menu, and close any other chatbox app. While sending, **Not showing up?** in the app lists more to check.
+
+**Does it work with VRChat on a standalone Quest?** Run vrcosc on a computer on the same network, and enter the Quest's IP address under **Settings → Advanced**.
+
+**Some emoji show as boxes.** VRChat's chatbox font doesn't have every emoji.
+
+**My message is cut off.** VRChat allows 144 characters and 9 lines. The app crosses out the part that doesn't fit.
+
+**How do I uninstall it?** On Windows, use Windows' settings like for any other app. On Linux, run `./uninstall.sh` from the download. On macOS, move the app to the Trash. On Windows and Linux, your messages and settings are kept.
+
+## About
+
+The code in this repository was mostly written by AI, but has been verified by a human.
+
+To build it yourself or change it, see [CONTRIBUTING.md](CONTRIBUTING.md).
