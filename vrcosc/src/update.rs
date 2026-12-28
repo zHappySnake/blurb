@@ -18,8 +18,12 @@ const RETRY_AFTER_ERROR: Duration = Duration::from_secs(60 * 60);
 pub struct Version([u32; 3]);
 
 impl Version {
+    pub const fn new(major: u32, minor: u32, patch: u32) -> Self {
+        Self([major, minor, patch])
+    }
+
     /// Accepts "1.2.3" and "v1.2.3".
-    fn parse(s: &str) -> Option<Self> {
+    pub fn parse(s: &str) -> Option<Self> {
         let mut parts = s.strip_prefix('v').unwrap_or(s).split('.').map(|p| p.parse().ok());
         let version = Self([parts.next()??, parts.next()??, parts.next()??]);
         parts.next().is_none().then_some(version)

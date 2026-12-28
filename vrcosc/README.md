@@ -72,6 +72,7 @@ The app asks GitHub for the newest release when it starts and then once a day. I
 
 - The download is checked against the checksum GitHub lists for it. If anything fails, the version you have stays as it was.
 - The app needs permission to replace its own file. If it's in a system folder, download the new version yourself.
+- After an update, a **What's new** window lists what changed. **Settings â†’ Updates** shows it again.
 - On macOS, the app has to be in Applications or another folder, not opened from the `.dmg`.
 - The Chrome extension isn't updated with it. Get that from the [releases page](https://github.com/zHappySnake/vrcosctextthingymabob/releases).
 
@@ -213,6 +214,7 @@ A song the extension stops updating is dropped after 90 seconds. **Extensions â†
 | `src/ytmdesktop.rs` | YTMDesktop companion server client |
 | `src/music.rs` | Picks the current song from Spotify and YTMDesktop |
 | `src/update.rs` | Checks GitHub for a newer version |
+| `src/whats_new.rs` | What changed in each version, shown after an update |
 | `src/install.rs` | Downloads a release and replaces the app with it |
 | `src/weather.rs` | Open-Meteo weather fetcher and cache |
 | `src/sysstats.rs` | Background CPU / RAM / GPU sampler |

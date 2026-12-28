@@ -8,7 +8,7 @@ use crate::palette::{self, Palette};
 use crate::template::Source;
 use crate::timeline::{NEW_CLIP_LEN, Timeline};
 use crate::tour::{self, Places, Progress, Tour};
-use crate::{extension_menu, extensions, heart, music, piece_editor, stage, template, theme, update, weather};
+use crate::{extension_menu, extensions, heart, music, piece_editor, stage, template, theme, update, weather, whats_new};
 use eframe::egui::{self, Align2, Area, Frame, Margin, Order, Popup, util::undoer::Undoer};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -46,6 +46,10 @@ pub struct App {
     piece: Option<piece_editor::Editor>,
     history: Undoer<Project>,
     tour: Tour,
+    /// What the dialog about new versions lists.
+    news: &'static [whats_new::Notes],
+    /// It still has to be shown after an update.
+    news_due: bool,
     /// Location text and when it last changed, so typing doesn't geocode every prefix.
     weather_edit: (String, Instant),
 }
@@ -66,12 +70,12 @@ pub fn load() -> SaveFile {
 impl App {
     pub fn new(shared: Arc<Mutex<Shared>>) -> Self {
         let mut tour = Tour::default();
-        let last_saved = {
+        let (last_saved, news) = {
             let s = shared.lock().unwrap();
             if s.settings.tour_seen < tour::VERSION {
                 tour.start();
             }
-            serialize(&s)
+            (serialize(&s), whats_new::after_update(&s.settings))
         };
         Self {
             shared,
@@ -89,6 +93,8 @@ impl App {
             piece: None,
             history: Undoer::default(),
             tour,
+            news,
+            news_due: !news.is_empty(),
             weather_edit: (String::new(), Instant::now()),
         }
     }
@@ -146,6 +152,7 @@ impl App {
         }
         let (next, closed) = match dialog {
             Dialog::Piece => return,
+            Dialog::WhatsNew => dialog::small(ctx, "What's new", |ui| (whats_new::show(ui, self.news), Some(dialog))),
             Dialog::Settings(page) => dialog::show(ctx, "Settings", |ui| self.settings(ui, s, page)),
             Dialog::Extensions(_) => dialog::show(ctx, "Extensions", |ui| {
                 self.extension_menu.show(ui, &mut s.settings).or(Some(dialog))
@@ -172,6 +179,7 @@ impl App {
     /// Returns the page to show next, or `None` to close.
     fn settings(&mut self, ui: &mut egui::Ui, s: &mut Shared, page: Page) -> Option<Dialog> {
         let mut next = None;
+        let mut news = false;
         let mut stay = true;
         let custom = extensions::loaded().into_iter().map(|e| Source::Custom(e.id));
         let own: Vec<_> = Source::ALL.into_iter().chain(custom).filter(|&x| s.settings.uses(x) && palette::has_settings(x)).collect();
@@ -221,7 +229,10 @@ impl App {
                         next = Some(source);
                     }
                 }
-                Page::Updates => stage::update_settings(ui, &mut s.settings),
+                Page::Updates => {
+                    stage::update_settings(ui, &mut s.settings);
+                    news = ui.link("What's new in this version").clicked();
+                }
                 Page::Help => {
                     if ui.button("Show the welcome tour").clicked() {
                         self.tour.start();
@@ -239,6 +250,10 @@ impl App {
                 }
             },
         );
+        if news {
+            self.news = whats_new::latest();
+            return Some(Dialog::WhatsNew);
+        }
         if let Some(source) = next {
             self.extension_menu.selected = source;
             return Some(Dialog::Extensions(Some(source)));
@@ -609,6 +624,17 @@ impl eframe::App for App {
         self.tour.show(&ctx, &places, progress, &mut s.settings);
         if touring && !self.tour.running() {
             s.settings.tour_seen = tour::VERSION;
+        }
+        // One at a time: the tour goes first.
+        if !self.tour.running() {
+            if self.news_due && self.dialog.is_none() {
+                self.news_due = false;
+                self.open(Dialog::WhatsNew);
+                ctx.request_repaint();
+            }
+            if !self.news_due {
+                s.settings.version_seen = update::Version::current().to_string();
+            }
         }
 
         self.history.feed_state(ctx.input(|i| i.time), &s.project);

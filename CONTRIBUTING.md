@@ -31,7 +31,7 @@ GitHub Actions runs both on every push.
 
 ## Release
 
-1. Set the same version in `vrcosc/Cargo.toml` and `spotify-extension/manifest.json`, run `cargo check` to update `Cargo.lock`, and commit.
+1. Set the same version in `vrcosc/Cargo.toml` and `spotify-extension/manifest.json`, add what's new for users to the top of `NOTES` in `vrcosc/src/whats_new.rs` (a test checks this), run `cargo check` to update `Cargo.lock`, and commit.
 2. Tag it and push the tag: `git tag v0.1.0 && git push origin v0.1.0`
 
 GitHub Actions then tests and builds every platform and publishes the release. To try the builds without publishing, run the **Release** workflow by hand.

@@ -20,6 +20,8 @@ pub enum Dialog {
     LiveInfo,
     /// A piece of a message. What it's about is in the app's `piece`.
     Piece,
+    /// What changed in this version, after an update.
+    WhatsNew,
 }
 
 /// Width of a dialog for one small thing. It's as high as it needs to be.
