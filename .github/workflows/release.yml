@@ -91,7 +91,7 @@ jobs:
         run: |
           dir="vrcosc-v$VERSION-$NAME"
           mkdir -p dist "$dir"
-          cp "target/$TARGET/release/vrcosc" packaging/linux/install.sh packaging/linux/uninstall.sh vrcosc/README.md "$dir/"
+          cp "target/$TARGET/release/vrcosc" packaging/linux/install.sh packaging/linux/uninstall.sh vrcosc/README.md LICENSE "$dir/"
           tar -czf "dist/$dir.tar.gz" "$dir"
       # The windows job makes the installer and the zip.
       - name: Package (Windows)
@@ -103,7 +103,8 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           app=dmg/VRCOSC.app
-          mkdir -p dist "$app/Contents/MacOS"
+          mkdir -p dist "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp LICENSE "$app/Contents/Resources/"
           lipo -create -output "$app/Contents/MacOS/vrcosc" \
             "target/$TARGET/release/vrcosc" "target/$EXTRA_TARGET/release/vrcosc"
           sed "s/@VERSION@/$VERSION/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
@@ -154,7 +155,7 @@ jobs:
           for name in windows-x86_64 windows-x86 windows-arm64; do
             dir="vrcosc-v$VERSION-$name"
             mkdir "$dir"
-            cp "programs/$name/vrcosc.exe" vrcosc/README.md "$dir/"
+            cp "programs/$name/vrcosc.exe" vrcosc/README.md LICENSE "$dir/"
             makensis -V2 -WX "-DVERSION=$VERSION" "-DPROGRAM=$PWD/$dir/vrcosc.exe" "-DOUTPUT=$PWD/$dir/install.exe" \
               packaging/windows/install.nsi
             zip -r "dist/$dir.zip" "$dir"
@@ -184,6 +185,7 @@ jobs:
       - name: Package
         run: |
           mkdir dist
+          cp LICENSE spotify-extension/
           zip -r "dist/vrcosc-spotify-extension-v$VERSION.zip" spotify-extension -x 'spotify-extension/tests/*'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

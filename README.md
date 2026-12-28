@@ -74,3 +74,7 @@ This works with the Spotify **web player** in Chrome or another Chromium browser
 The code in this repository was mostly written by AI, but has been verified by a human.
 
 To add your own live info, see [Making extensions](docs/extensions.md). To build it yourself or change it, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+vrcosc is free software under the [GNU General Public License, version 3](LICENSE). The bundled Noto Sans fonts are under the [SIL Open Font License](vrcosc/fonts/OFL.txt).
