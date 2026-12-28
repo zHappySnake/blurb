@@ -171,7 +171,7 @@ fn row(
 }
 
 #[derive(Clone, Copy)]
-enum Icon {
+pub enum Icon {
     Up,
     Down,
     Duplicate,
@@ -179,7 +179,7 @@ enum Icon {
 }
 
 /// A small button with a drawn icon, since the fonts don't have matching ones.
-fn icon(ui: &mut Ui, icon: Icon, enabled: bool, name: &str) -> Response {
+pub fn icon(ui: &mut Ui, icon: Icon, enabled: bool, name: &str) -> Response {
     let resp = ui.add_enabled_ui(enabled, |ui| ui.allocate_response(Vec2::new(29.0, 30.0), Sense::click())).inner;
     resp.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
     let color = if !enabled {

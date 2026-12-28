@@ -1,4 +1,4 @@
-//! Emoji grid for the insert panel, and helpers that edit text at the cursor. Lists every Unicode emoji; VRChat's chatbox font
+//! Emoji grid for the insert panel. Lists every Unicode emoji; VRChat's chatbox font
 //! doesn't have all of them, so some may show as boxes in game.
 
 use eframe::egui::{self, RichText};
@@ -110,43 +110,9 @@ impl EmojiPicker {
     }
 }
 
-/// Insert `s` at the text edit's last cursor position (or append if it never had one),
-/// then move the cursor after the inserted text.
-pub fn insert_at_cursor(ctx: &egui::Context, id: egui::Id, text: &mut String, s: &str) {
-    let mut state = egui::TextEdit::load_state(ctx, id);
-    let char_idx = state
-        .as_ref()
-        .and_then(|st| st.cursor.char_range())
-        .map(|r| r.primary.index.0)
-        .unwrap_or_else(|| text.chars().count());
-    let byte_idx = text.char_indices().nth(char_idx).map_or(text.len(), |(b, _)| b);
-    text.insert_str(byte_idx, s);
-    if let Some(st) = state.as_mut() {
-        let after = egui::text::CCursor::new(char_idx + s.chars().count());
-        st.cursor.set_char_range(Some(egui::text::CCursorRange::one(after)));
-        st.clone().store(ctx, id);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn inserts_at_cursor_or_appends() {
-        let ctx = egui::Context::default();
-        let id = egui::Id::unique("t");
-        let mut text = String::from("héllo");
-        insert_at_cursor(&ctx, id, &mut text, "😀");
-        assert_eq!(text, "héllo😀");
-
-        let mut st = egui::text_edit::TextEditState::default();
-        st.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(2))));
-        st.store(&ctx, id);
-        insert_at_cursor(&ctx, id, &mut text, "🐱");
-        insert_at_cursor(&ctx, id, &mut text, "!");
-        assert_eq!(text, "hé🐱!llo😀");
-    }
 
     #[test]
     fn search_finds_by_name_and_shortcode() {

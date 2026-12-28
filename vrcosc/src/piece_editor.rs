@@ -1,11 +1,12 @@
-//! The dialog that opens when a block in a message is clicked: what it shows, and under "Advanced" when it hides.
+//! The dialog that opens when a piece of a message is clicked: what it shows, and under "Advanced" when it hides. Also
+//! the one to choose when a whole line hides.
 
-use crate::blocks::{self, Block, Hide};
 use crate::condition::{Condition, Test};
 use crate::dialog::{Dialog, Page};
 use crate::extensions;
 use crate::model::{Project, Settings};
 use crate::palette;
+use crate::pieces::{self, Hide, Info, Line, Piece, Rule};
 use crate::template::{self, Options, VarInfo};
 use crate::theme;
 use eframe::egui::{
@@ -19,131 +20,145 @@ const SETTLE: Duration = Duration::from_millis(800);
 const DEFAULT_WIDTH: usize = 10;
 const FIELD: f32 = 260.0;
 
+/// What was clicked in a message.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Target {
+    /// When a line hides.
+    Line(usize),
+    /// Something in a line, counted without the text.
+    Chip(usize, usize),
+}
+
 /// What's changed is put into the message when the dialog closes.
-pub struct BlockEditor {
-    clip: u64,
-    /// The block's place in the text to edit, in characters.
-    at: usize,
-    was: Block,
-    now: Block,
+pub struct InfoEditor {
+    was: Info,
+    now: Info,
+    /// The whole line hides, so this can't by itself.
+    line_hides: bool,
     /// What the preview shows, and when something was typed last.
-    preview: Block,
+    preview: Info,
     typed: Option<Instant>,
     zones: SearchList,
     looked_at: SearchList,
     removed: bool,
 }
 
-/// A click on one of the handles around a part that hides together.
-pub struct GroupEditor {
-    clip: u64,
-    at: usize,
-    /// The first block in it, if there is one. Without, only a condition can hide it.
+/// When a line or a part of it hides.
+pub struct RuleEditor {
+    /// The first live info in it, if there is some. Without, only a condition can hide it.
     first: Option<String>,
-    was: Option<Condition>,
-    now: Option<Condition>,
+    was: Option<Rule>,
+    now: Option<Rule>,
     looked_at: SearchList,
-    show_always: bool,
 }
 
-pub enum Editor {
-    Block(BlockEditor),
-    Group(GroupEditor),
+enum Content {
+    Info(InfoEditor),
+    Rule(RuleEditor),
+}
+
+pub struct Editor {
+    clip: u64,
+    target: Target,
+    content: Content,
+}
+
+fn find(lines: &[Line], line: usize, chip: usize) -> Option<usize> {
+    let chips = lines.get(line)?.pieces.iter().enumerate().filter(|(_, p)| !matches!(p, Piece::Text(_)));
+    chips.map(|(i, _)| i).nth(chip)
+}
+
+fn first_info(lines: &[Line]) -> Option<String> {
+    lines.iter().flat_map(Line::chips).find_map(|p| match p {
+        Piece::Info(i) => Some(i.expr()),
+        Piece::Group(g) => first_info(&pieces::parse(&g.text)),
+        Piece::Text(_) => None,
+    })
 }
 
 impl Editor {
-    /// For the character at `at` in the text as it's edited, if there is something to edit.
-    pub fn open(project: &Project, clip: u64, at: usize) -> Option<Self> {
-        let display: Vec<char> = blocks::to_display(&project.get(clip)?.text).chars().collect();
-        let c = *display.get(at)?;
-        if blocks::is_open(c) || c == blocks::CLOSE {
-            let (open, close) = blocks::group(&display, at)?;
-            let was = blocks::condition(display[open]);
-            let first = display[open..close].iter().find_map(|&c| Block::of(c)).map(|b| b.expr());
-            let (now, looked_at) = (was.clone(), SearchList::default());
-            return Some(Self::Group(GroupEditor { clip, at, first, was, now, looked_at, show_always: false }));
-        }
-        let block = Block::of(c)?;
-        Some(Self::Block(BlockEditor {
-            clip,
-            at,
-            was: block.clone(),
-            now: block.clone(),
-            preview: block,
-            typed: None,
-            zones: SearchList::default(),
-            looked_at: SearchList::default(),
-            removed: false,
-        }))
+    pub fn open(project: &Project, clip: u64, target: Target) -> Option<Self> {
+        let lines = pieces::parse(&project.get(clip)?.text);
+        let rule = |first, was: Option<Rule>| Content::Rule(RuleEditor { first, now: was.clone(), was, looked_at: SearchList::default() });
+        let content = match target {
+            Target::Line(l) => {
+                let line = lines.get(l)?;
+                rule(first_info(std::slice::from_ref(line)), line.hide.clone())
+            }
+            Target::Chip(l, chip) => match &lines[l].pieces[find(&lines, l, chip)?] {
+                Piece::Text(_) => return None,
+                Piece::Group(g) => rule(first_info(&pieces::parse(&g.text)), Some(g.rule.clone())),
+                Piece::Info(info) => Content::Info(InfoEditor {
+                    was: info.clone(),
+                    now: info.clone(),
+                    line_hides: lines[l].hide.is_some(),
+                    preview: info.clone(),
+                    typed: None,
+                    zones: SearchList::default(),
+                    looked_at: SearchList::default(),
+                    removed: false,
+                }),
+            },
+        };
+        Some(Self { clip, target, content })
     }
 
     pub fn title(&self) -> String {
-        match self {
-            Self::Block(b) => template::find(&b.now.name).map_or(b.now.name.clone(), |v| v.label.to_owned()),
-            Self::Group(_) => "Hide this part".into(),
+        match (&self.content, self.target) {
+            (Content::Info(b), _) => template::find(&b.now.name).map_or(b.now.name.clone(), |v| v.label.to_owned()),
+            (_, Target::Line(_)) => "Hide this line".into(),
+            _ => "Hide this part".into(),
         }
     }
 
     /// Returns whether to close, and where to go then.
-    pub fn show(&mut self, ui: &mut egui::Ui, project: &Project, settings: &mut Settings) -> (bool, Option<Dialog>) {
-        match self {
-            Self::Block(b) => b.show(ui, project, settings),
-            Self::Group(g) => (g.show(ui), None),
+    pub fn show(&mut self, ui: &mut egui::Ui, settings: &mut Settings) -> (bool, Option<Dialog>) {
+        match &mut self.content {
+            Content::Info(b) => b.show(ui, settings),
+            Content::Rule(r) => (r.show(ui), None),
         }
     }
 
     /// Put the changes into the message.
     pub fn finish(self, project: &mut Project) {
-        let (clip, at) = match &self {
-            Self::Block(b) => (b.clip, b.at),
-            Self::Group(g) => (g.clip, g.at),
-        };
-        let Some(clip) = project.get_mut(clip) else { return };
-        let mut display: Vec<char> = blocks::to_display(&clip.text).chars().collect();
-        if at >= display.len() {
-            return;
-        }
-        let text = |chars: &[char]| blocks::from_display(&chars.iter().collect::<String>());
-        match self {
-            Self::Group(g) => {
-                let Some((open, close)) = blocks::group(&display, at) else { return };
-                let condition = g.now.filter(|c| !c.unfinished());
-                // Text alone has nothing else to hide for.
-                if g.show_always || (condition.is_none() && g.first.is_none()) {
-                    display.remove(close);
-                    display.remove(open);
-                } else if condition == g.was {
-                    return;
-                } else if let Some(c) = blocks::open_with(condition) {
-                    display[open] = c;
-                }
-                clip.text = text(&display);
+        let Some(clip) = project.get_mut(self.clip) else { return };
+        let mut lines = pieces::parse(&clip.text);
+        match (self.content, self.target) {
+            (Content::Rule(r), Target::Line(l)) => {
+                let now = r.result();
+                let Some(line) = lines.get_mut(l).filter(|_| now != r.was) else { return };
+                line.hide = now;
             }
-            Self::Block(mut b) => {
-                if let Some(hide) = &mut b.now.hide
-                    && hide.condition.as_ref().is_some_and(Condition::unfinished)
-                {
-                    hide.condition = None;
-                    if b.was.hide.is_none() && hide.before.is_empty() && hide.after.is_empty() {
-                        b.now.hide = None;
-                    }
+            (Content::Rule(r), Target::Chip(l, chip)) => {
+                let now = r.result();
+                let Some(at) = find(&lines, l, chip).filter(|_| now != r.was) else { return };
+                let Piece::Group(g) = &mut lines[l].pieces[at] else { return };
+                match now {
+                    Some(rule) => g.rule = rule,
+                    // As plain text it's taken apart when it's read again.
+                    None => lines[l].pieces[at] = Piece::Text(std::mem::take(&mut g.text)),
                 }
-                if (b.now == b.was && !b.removed) || Block::of(display[at]).as_ref() != Some(&b.was) {
+            }
+            (Content::Info(mut b), Target::Chip(l, chip)) => {
+                b.drop_unfinished();
+                let Some(at) = find(&lines, l, chip).filter(|_| b.removed || b.now != b.was) else { return };
+                if lines[l].pieces[at] != Piece::Info(b.was.clone()) {
                     return;
                 }
-                let mut new = if b.removed { String::new() } else { b.now.text() };
+                let mut new = b.now;
                 // Text that hid together with it stays when it doesn't hide any more.
-                if !b.removed
-                    && b.now.hide.is_none()
-                    && let Some(Hide { before, after, .. }) = &b.was.hide
-                {
-                    new = format!("{before}{new}{after}");
+                let around = b.was.hide.filter(|_| new.hide.is_none() && !b.removed).unwrap_or_default();
+                new.hide = new.hide.filter(|_| !b.line_hides);
+                let mut new = vec![Piece::Text(around.before), Piece::Info(new), Piece::Text(around.after)];
+                if b.removed {
+                    new.clear();
                 }
-                let new: Vec<char> = blocks::to_display(&new).chars().collect();
-                display.splice(at..=at, new);
-                clip.text = text(&display);
+                lines[l].pieces.splice(at..=at, new);
+                lines[l].tidy();
             }
+            (Content::Info(_), Target::Line(_)) => return,
         }
+        clip.text = pieces::to_text(&lines);
     }
 }
 
@@ -158,40 +173,51 @@ fn body(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(12.0);
 }
 
-impl GroupEditor {
+impl RuleEditor {
+    /// What was chosen, or how it was if that isn't finished.
+    fn result(&self) -> Option<Rule> {
+        let unfinished = matches!(&self.now, Some(Some(c)) if c.unfinished());
+        if unfinished { self.was.clone() } else { self.now.clone() }
+    }
+
     fn show(&mut self, ui: &mut egui::Ui) -> bool {
         body(ui, |ui| {
-            theme::paragraph(ui, RichText::new("This is for everything between the two handles in your message.").color(theme::MUTED));
-            ui.add_space(6.0);
-            Grid::new("group").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
-                if let Some(first) = &self.first {
-                    ui.label("Hide");
-                    let selected = if self.now.is_some() { IF } else { EMPTY };
-                    ComboBox::from_id_salt("hide").selected_text(selected).width(FIELD).show_ui(ui, |ui| {
-                        if ui.selectable_label(self.now.is_none(), EMPTY).clicked() {
-                            self.now = None;
-                        }
-                        if ui.selectable_label(self.now.is_some(), IF).clicked() && self.now.is_none() {
-                            self.now = Some(self.was.clone().unwrap_or_else(|| Condition::new(first, Test::Above)));
-                        }
-                    });
-                    ui.end_row();
-                }
-                if let Some(condition) = &mut self.now {
-                    condition_fields(ui, if self.first.is_some() { "If" } else { "Hide if" }, condition, &mut self.looked_at);
+            Grid::new("rule").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
+                ui.label("Hide");
+                let was = self.was.clone().flatten();
+                hide_choice(ui, &mut self.now, self.first.is_some(), was, || self.first.clone().unwrap_or_else(|| "Time".into()));
+                ui.end_row();
+                if let Some(Some(condition)) = &mut self.now {
+                    condition_fields(ui, "If", condition, &mut self.looked_at);
                 }
             });
-            if let Some(condition) = &self.now {
+            if let Some(Some(condition)) = &self.now {
                 outcome(ui, condition, self.first.is_some());
             }
         });
-        ui.horizontal(|ui| {
-            let done = done(ui);
-            self.show_always = ui.button("Always show it").clicked();
-            done || self.show_always
-        })
-        .inner
+        done(ui)
     }
+}
+
+/// When something hides. `empty` says whether it can have nothing to show, and `own` what a new condition looks at first.
+fn hide_choice(ui: &mut egui::Ui, now: &mut Option<Rule>, empty: bool, was: Rule, own: impl Fn() -> String) {
+    let selected = match now {
+        None => NEVER,
+        Some(None) => EMPTY,
+        Some(_) => IF,
+    };
+    ComboBox::from_id_salt("hide").selected_text(selected).width(FIELD).show_ui(ui, |ui| {
+        for choice in [NEVER, EMPTY, IF] {
+            if (choice == EMPTY && !empty) || !ui.selectable_label(selected == choice, choice).clicked() || selected == choice {
+                continue;
+            }
+            *now = match choice {
+                NEVER => None,
+                EMPTY => Some(None),
+                _ => Some(Some(was.clone().unwrap_or_else(|| Condition::new(own(), Test::Above)))),
+            };
+        }
+    });
 }
 
 const NEVER: &str = "Never";
@@ -258,12 +284,24 @@ fn outcome(ui: &mut egui::Ui, condition: &Condition, also_empty: bool) {
     }
 }
 
-impl BlockEditor {
-    fn show(&mut self, ui: &mut egui::Ui, project: &Project, settings: &mut Settings) -> (bool, Option<Dialog>) {
+impl InfoEditor {
+    /// Leave out a condition without anything to compare with.
+    fn drop_unfinished(&mut self) {
+        if let Some(hide) = &mut self.now.hide
+            && hide.condition.as_ref().is_some_and(Condition::unfinished)
+        {
+            hide.condition = None;
+            if self.was.hide.is_none() && hide.before.is_empty() && hide.after.is_empty() {
+                self.now.hide = None;
+            }
+        }
+    }
+
+    fn show(&mut self, ui: &mut egui::Ui, settings: &mut Settings) -> (bool, Option<Dialog>) {
         let (mut close, mut next) = (false, None);
         let known = template::find(&self.now.name);
         body(ui, |ui| match known {
-            Some(v) => self.fields(ui, v, project, settings),
+            Some(v) => self.fields(ui, v, settings),
             None => {
                 let text = format!(
                     "vrcosc doesn't know \u{201c}{}\u{201d}, so it's sent just like that. It may belong to a custom extension that's missing.",
@@ -291,7 +329,7 @@ impl BlockEditor {
         (close, next)
     }
 
-    fn fields(&mut self, ui: &mut egui::Ui, v: &'static VarInfo, project: &Project, settings: &mut Settings) {
+    fn fields(&mut self, ui: &mut egui::Ui, v: &'static VarInfo, settings: &mut Settings) {
         if self.typed.is_none_or(|t| t.elapsed() >= SETTLE) {
             (self.preview, self.typed) = (self.now.clone(), None);
         }
@@ -353,13 +391,11 @@ impl BlockEditor {
         ui.add_space(6.0);
         // Open if there's something set in it.
         let set = self.was.hide.is_some() || (v.options() == Options::Width && self.was.arg.is_some());
-        let header = CollapsingHeader::new("Advanced").id_salt(("advanced", self.clip, self.at, set)).default_open(set);
-        header.show_unindented(ui, |ui| self.advanced(ui, v, project));
+        let header = CollapsingHeader::new("Advanced").id_salt(("advanced", self.was.text())).default_open(set);
+        header.show_unindented(ui, |ui| self.advanced(ui, v));
     }
 
-    fn advanced(&mut self, ui: &mut egui::Ui, v: &VarInfo, project: &Project) {
-        let display: Vec<char> = project.get(self.clip).map(|c| blocks::to_display(&c.text).chars().collect()).unwrap_or_default();
-        let grouped = self.at < display.len() && blocks::group(&display, self.at).is_some();
+    fn advanced(&mut self, ui: &mut egui::Ui, v: &VarInfo) {
         Grid::new("advanced").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
             if v.options() == Options::Width {
                 ui.label("Length");
@@ -369,18 +405,25 @@ impl BlockEditor {
                 }
                 ui.end_row();
             }
-            if grouped {
+            if self.line_hides {
                 return;
             }
             ui.label("Hide");
-            self.hide_choice(ui);
+            let mut rule = self.now.hide.as_ref().map(|h| h.condition.clone());
+            let was = self.was.hide.clone().unwrap_or_default();
+            hide_choice(ui, &mut rule, true, was.condition.clone(), || self.now.expr());
+            self.now.hide = rule.map(|condition| {
+                // Going back to what it was brings the text back.
+                let Hide { before, after, .. } = self.now.hide.take().unwrap_or(was);
+                Hide { condition, before, after }
+            });
             ui.end_row();
             if let Some(condition) = self.now.hide.as_mut().and_then(|h| h.condition.as_mut()) {
                 condition_fields(ui, "If", condition, &mut self.looked_at);
             }
         });
-        if grouped {
-            let text = "It hides together with the text between the two handles. Click one of them to change when.";
+        if self.line_hides {
+            let text = "The whole line hides together. The button at the end of the line changes when.";
             theme::paragraph(ui, RichText::new(text).small().color(theme::MUTED));
             return;
         }
@@ -400,32 +443,6 @@ impl BlockEditor {
                     }
                 }
                 ui.end_row();
-            }
-        });
-    }
-
-    fn hide_choice(&mut self, ui: &mut egui::Ui) {
-        let hide = &mut self.now.hide;
-        let selected = match hide {
-            None => NEVER,
-            Some(Hide { condition: None, .. }) => EMPTY,
-            Some(_) => IF,
-        };
-        ComboBox::from_id_salt("hide").selected_text(selected).width(FIELD).show_ui(ui, |ui| {
-            for choice in [NEVER, EMPTY, IF] {
-                if !ui.selectable_label(selected == choice, choice).clicked() || selected == choice {
-                    continue;
-                }
-                if choice == NEVER {
-                    *hide = None;
-                    continue;
-                }
-                // Going back to what it was brings the text back.
-                let before = self.was.hide.clone().unwrap_or_default();
-                let condition = before.condition.clone();
-                let now = hide.get_or_insert(before);
-                let own = Block { hide: None, name: self.now.name.clone(), arg: self.now.arg.clone() }.expr();
-                now.condition = (choice == IF).then(|| condition.unwrap_or_else(|| Condition::new(own, Test::Above)));
             }
         });
     }
@@ -491,64 +508,66 @@ impl SearchList {
 mod tests {
     use super::*;
 
-    fn edit(text: &str, at: usize, change: impl FnOnce(&mut BlockEditor)) -> String {
+    /// Open something in a message, change it, and return the message.
+    fn edit(text: &str, target: Target, change: impl FnOnce(&mut Content)) -> String {
         let mut p = Project { length: 5.0, clips: vec![], next_id: 1 };
         let id = p.add_clip(0, 0.0, 5.0, text.into());
-        let Some(Editor::Block(mut b)) = Editor::open(&p, id, at) else { panic!("no block at {at} in {text}") };
-        change(&mut b);
-        Editor::Block(b).finish(&mut p);
+        let mut editor = Editor::open(&p, id, target).unwrap_or_else(|| panic!("nothing at {target:?} in {text}"));
+        change(&mut editor.content);
+        editor.finish(&mut p);
         p.clips[0].text.clone()
     }
 
+    fn info(text: &str, chip: usize, change: impl FnOnce(&mut InfoEditor)) -> String {
+        edit(text, Target::Chip(0, chip), |c| match c {
+            Content::Info(b) => change(b),
+            Content::Rule(_) => panic!("not live info"),
+        })
+    }
+
+    fn rule(text: &str, target: Target, now: Option<Rule>) -> String {
+        edit(text, target, |c| match c {
+            Content::Rule(r) => r.now = now,
+            Content::Info(_) => panic!("live info"),
+        })
+    }
+
+    fn hot(value: &str) -> Rule {
+        Some(Condition { expr: "CPU".into(), test: Test::Above, value: value.into() })
+    }
+
     #[test]
-    fn changes_just_that_block() {
+    fn changes_just_that_piece() {
         let text = "a {{Time}} {{Time}}";
-        assert_eq!(edit(text, 2, |_| {}), text);
-        assert_eq!(edit(text, 4, |b| b.now.arg = Some("UTC".into())), "a {{Time}} {{Time|UTC}}");
-        assert_eq!(edit(text, 2, |b| b.removed = true), "a  {{Time}}");
-        assert_eq!(edit(text, 2, |b| b.now.hide = Some(Hide { before: "x".into(), ..Default::default() })), "a [[x{{Time}}]] {{Time}}");
+        assert_eq!(info(text, 0, |_| {}), text);
+        assert_eq!(info(text, 1, |b| b.now.arg = Some("UTC".into())), "a {{Time}} {{Time|UTC}}");
+        assert_eq!(info(text, 0, |b| b.removed = true), "a  {{Time}}");
+        let hide = |condition| Some(Hide { condition, before: "x".into(), after: String::new() });
+        assert_eq!(info(text, 0, |b| b.now.hide = hide(None)), "a [[x{{Time}}]] {{Time}}");
+        assert_eq!(info(text, 0, |b| b.now.hide = hide(hot("80"))), "a [[hide if CPU above \"80\": x{{Time}}]] {{Time}}");
+        // Nothing filled in, so nothing changes.
+        assert_eq!(info(text, 0, |b| b.now.hide = Some(Hide { condition: hot(""), ..Default::default() })), text);
     }
 
     #[test]
     fn text_stays_when_it_no_longer_hides() {
-        assert_eq!(edit("[[❤ {{Heartbeat}} bpm]]!", 0, |b| b.now.hide = None), "❤ {{Heartbeat}} bpm!");
-        assert_eq!(edit("[[❤ {{Heartbeat}} bpm]]!", 0, |b| b.removed = true), "!");
+        let text = "a[[ ❤ {{Heartbeat}} bpm]]!";
+        assert_eq!(info(text, 0, |b| b.now.hide = None), "a ❤ {{Heartbeat}} bpm!");
+        assert_eq!(info(text, 0, |b| b.removed = true), "a!");
     }
 
     #[test]
-    fn ungroups() {
-        let mut p = Project { length: 5.0, clips: vec![], next_id: 1 };
-        let id = p.add_clip(0, 0.0, 5.0, "a[[{{Song}} {{Artist}}]]".into());
-        assert!(Editor::open(&p, id, 0).is_none());
-        for at in [1, 5] {
-            assert!(matches!(Editor::open(&p, id, at), Some(Editor::Group(_))));
-        }
-        let Some(Editor::Group(mut g)) = Editor::open(&p, id, 5) else { panic!() };
-        g.show_always = true;
-        Editor::Group(g).finish(&mut p);
-        assert_eq!(p.clips[0].text, "a{{Song}} {{Artist}}");
-    }
+    fn sets_when_lines_and_parts_hide() {
+        let text = "x\n❤ {{Heartbeat}}";
+        assert_eq!(rule(text, Target::Line(1), Some(None)), "x\n[[❤ {{Heartbeat}}]]");
+        assert_eq!(rule(text, Target::Line(0), Some(hot("80"))), "[[hide if CPU above \"80\": x]]\n❤ {{Heartbeat}}");
+        assert_eq!(rule(text, Target::Line(0), Some(hot(""))), text);
+        assert_eq!(rule("[[❤ {{Heartbeat}}]]", Target::Line(0), None), "❤ {{Heartbeat}}");
+        // Something that hides by itself goes along with its line.
+        assert_eq!(rule("a[[ {{Song}}]]", Target::Line(0), Some(None)), "[[a {{Song}}]]");
 
-    #[test]
-    fn sets_a_condition() {
-        let hot = |value: &str| Some(Condition { expr: "CPU".into(), test: Test::Above, value: value.into() });
-        let with = |value: &str| Some(Hide { condition: hot(value), ..Default::default() });
-        assert_eq!(edit("{{Time}}", 0, |b| b.now.hide = with("80")), "[[hide if CPU above \"80\": {{Time}}]]");
-        // Nothing filled in, so nothing changes.
-        assert_eq!(edit("{{Time}}", 0, |b| b.now.hide = with("")), "{{Time}}");
-        assert_eq!(edit("[[hide if CPU above \"80\": a{{Time}}]]", 0, |b| b.now.hide = None), "a{{Time}}");
-
-        let group = |text: &str, now: Option<Condition>| {
-            let mut p = Project { length: 5.0, clips: vec![], next_id: 1 };
-            let id = p.add_clip(0, 0.0, 5.0, text.into());
-            let Some(Editor::Group(mut g)) = Editor::open(&p, id, 0) else { panic!("no group in {text}") };
-            g.now = now;
-            Editor::Group(g).finish(&mut p);
-            p.clips[0].text.clone()
-        };
-        assert_eq!(group("[[{{Song}} {{Artist}}]]", hot("80")), "[[hide if CPU above \"80\": {{Song}} {{Artist}}]]");
-        assert_eq!(group("[[hide if CPU above \"80\": {{Song}} {{Artist}}]]", None), "[[{{Song}} {{Artist}}]]");
-        assert_eq!(group("[[hide if Time above \"\": hi]]", hot("80")), "[[hide if CPU above \"80\": hi]]");
-        assert_eq!(group("[[hide if Time above \"\": hi]]", hot("")), "hi");
+        let part = "a [[{{Song}} by {{Artist}}]]";
+        assert_eq!(rule(part, Target::Chip(0, 0), None), "a {{Song}} by {{Artist}}");
+        assert_eq!(rule(part, Target::Chip(0, 0), Some(hot("80"))), "a [[hide if CPU above \"80\": {{Song}} by {{Artist}}]]");
     }
 }

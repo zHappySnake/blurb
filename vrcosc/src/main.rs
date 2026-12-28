@@ -3,8 +3,6 @@
 
 mod api;
 mod app;
-mod block_editor;
-mod blocks;
 mod condition;
 mod dialog;
 mod editor;
@@ -20,6 +18,8 @@ mod model;
 mod music;
 mod osc;
 mod palette;
+mod piece_editor;
+mod pieces;
 mod script;
 mod slimevr;
 mod stage;

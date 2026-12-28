@@ -18,8 +18,8 @@ pub enum Dialog {
     /// With this one selected, or the last one.
     Extensions(Option<Source>),
     LiveInfo,
-    /// A block in a message. What it's about is in the app's `block`.
-    Block,
+    /// A piece of a message. What it's about is in the app's `piece`.
+    Piece,
 }
 
 /// Width of a dialog for one small thing. It's as high as it needs to be.

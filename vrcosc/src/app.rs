@@ -8,7 +8,7 @@ use crate::palette::{self, Palette};
 use crate::template::Source;
 use crate::timeline::{NEW_CLIP_LEN, Timeline};
 use crate::tour::{self, Places, Progress, Tour};
-use crate::{block_editor, extension_menu, extensions, heart, music, stage, template, theme, update, weather};
+use crate::{extension_menu, extensions, heart, music, piece_editor, stage, template, theme, update, weather};
 use eframe::egui::{self, Align2, Area, Frame, Margin, Order, Popup, util::undoer::Undoer};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -42,8 +42,8 @@ pub struct App {
     palette: Palette,
     extension_menu: extension_menu::Menu,
     dialog: Option<Dialog>,
-    /// What the dialog about a block is editing.
-    block: Option<block_editor::Editor>,
+    /// What the dialog about a piece of a message is editing.
+    piece: Option<piece_editor::Editor>,
     history: Undoer<Project>,
     tour: Tour,
     /// Location text and when it last changed, so typing doesn't geocode every prefix.
@@ -86,7 +86,7 @@ impl App {
             palette: Palette::default(),
             extension_menu: extension_menu::Menu::default(),
             dialog: None,
-            block: None,
+            piece: None,
             history: Undoer::default(),
             tour,
             weather_edit: (String::new(), Instant::now()),
@@ -128,24 +128,24 @@ impl App {
 
     fn show_dialog(&mut self, ctx: &egui::Context, s: &mut Shared) {
         let Some(dialog) = self.dialog else { return };
-        if dialog == Dialog::Block {
-            let Some(mut block) = self.block.take() else {
+        if dialog == Dialog::Piece {
+            let Some(mut piece) = self.piece.take() else {
                 self.dialog = None;
                 return;
             };
-            let title = block.title();
-            let (next, closed) = dialog::small(ctx, &title, |ui| block.show(ui, &s.project, &mut s.settings));
+            let title = piece.title();
+            let (next, closed) = dialog::small(ctx, &title, |ui| piece.show(ui, &mut s.settings));
             if closed {
-                block.finish(&mut s.project);
+                piece.finish(&mut s.project);
                 self.dialog = next;
                 ctx.request_repaint();
             } else {
-                self.block = Some(block);
+                self.piece = Some(piece);
             }
             return;
         }
         let (next, closed) = match dialog {
-            Dialog::Block => return,
+            Dialog::Piece => return,
             Dialog::Settings(page) => dialog::show(ctx, "Settings", |ui| self.settings(ui, s, page)),
             Dialog::Extensions(_) => dialog::show(ctx, "Extensions", |ui| {
                 self.extension_menu.show(ui, &mut s.settings).or(Some(dialog))
@@ -153,7 +153,7 @@ impl App {
             Dialog::LiveInfo => dialog::show(ctx, "Add live info", |ui| match self.palette.live(ui, &mut s.settings) {
                 Some(palette::Picked::Text(text)) => {
                     if let Some(id) = self.timeline.selected {
-                        self.editor.insert(ctx, &mut s.project, id, &text);
+                        self.editor.insert(&mut s.project, id, &text);
                     }
                     None
                 }
@@ -383,17 +383,11 @@ impl App {
         }
     }
 
-    fn act(&mut self, ctx: &egui::Context, project: &mut Project, action: Option<editor::Action>) {
+    fn act(&mut self, project: &mut Project, action: Option<editor::Action>) {
         match action {
             Some(editor::Action::Delete) => self.delete(project, true),
             Some(editor::Action::Duplicate) => self.duplicate(project, true),
-            Some(editor::Action::HideSelected) => {
-                let at = self.timeline.selected.and_then(|id| self.editor.hide_selected(ctx, project, id));
-                if let Some(at) = at {
-                    self.edit_block(project, at);
-                }
-            }
-            Some(editor::Action::Block(at)) => self.edit_block(project, at),
+            Some(editor::Action::Edit(target)) => self.edit_piece(project, target),
             Some(editor::Action::LiveInfo) => self.open(Dialog::LiveInfo),
             // Straight to what there is to fill in.
             Some(editor::Action::SetUp(source)) if palette::has_settings(source) => self.open(Dialog::Settings(Page::Extension(source))),
@@ -402,10 +396,10 @@ impl App {
         }
     }
 
-    fn edit_block(&mut self, project: &Project, at: usize) {
-        self.block = self.timeline.selected.and_then(|id| block_editor::Editor::open(project, id, at));
-        if self.block.is_some() {
-            self.open(Dialog::Block);
+    fn edit_piece(&mut self, project: &Project, target: piece_editor::Target) {
+        self.piece = self.timeline.selected.and_then(|id| piece_editor::Editor::open(project, id, target));
+        if self.piece.is_some() {
+            self.open(Dialog::Piece);
         }
     }
 
@@ -548,9 +542,8 @@ impl eframe::App for App {
                 self.editor.focus |= out.added;
                 theme::menu(Popup::context_menu(&out.response)).show(|ui| match self.timeline.menu_clip {
                     Some(id) => {
-                        let can_hide = self.editor.can_hide(&s.project, id);
-                        let action = editor::options(ui, &mut s.project, id, can_hide);
-                        self.act(&ctx, &mut s.project, action);
+                        let action = editor::options(ui, &mut s.project, id);
+                        self.act(&mut s.project, action);
                     }
                     None => self.loop_items(ui, s, pos),
                 });
@@ -593,7 +586,7 @@ impl eframe::App for App {
             let number = if timeline_view { None } else { s.project.index(id).map(|i| i + 1) };
             let on_stage = template::render_layers(&s.project.texts_at(pos));
             let action = self.editor.show(ui, &mut s.project, &mut s.settings, &mut self.palette, id, number, &on_stage);
-            self.act(&ctx, &mut s.project, action);
+            self.act(&mut s.project, action);
             if timeline_view {
                 s.project.sort();
             }
