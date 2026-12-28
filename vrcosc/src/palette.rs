@@ -85,7 +85,7 @@ fn status(source: Source) -> Option<(String, Color32)> {
             None => waiting("Start SlimeVR Server on this computer. It connects by itself."),
         },
         Source::Headset => match headset::headset() {
-            Some(headset::Headset { runtime, battery: Some(_) }) => (format!("Connected to {runtime}"), theme::OK),
+            Some(headset::Headset { runtime, battery: Some(_), .. }) => (format!("Connected to {runtime}"), theme::OK),
             Some(headset::Headset { runtime, .. }) => {
                 waiting(&format!("Connected to {runtime}, but this headset doesn't report its battery."))
             }

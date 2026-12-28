@@ -1,4 +1,4 @@
-//! Headset battery from the VR runtime: SteamVR, or on Linux also WiVRn and Monado.
+//! Headset battery and whether it's charging, from the VR runtime: SteamVR, or on Linux also WiVRn and Monado.
 //!
 //! Uses the library each runtime ships for this, loaded when the runtime is up, so nothing is
 //! needed at build time or without VR. Never starts a runtime. Each one gets its own thread, as
@@ -20,6 +20,8 @@ pub struct Headset {
     pub runtime: &'static str,
     /// Charge in %, if the headset reports it.
     pub battery: Option<u8>,
+    /// Whether it's charging, if the headset reports it.
+    pub charging: Option<bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -101,6 +103,7 @@ mod openvr {
     /// Connects only if SteamVR is already running.
     const APP_BACKGROUND: i32 = 3;
     const HMD: u32 = 0;
+    const IS_CHARGING: i32 = 1011;
     const BATTERY_PERCENTAGE: i32 = 1012;
     const PROVIDES_BATTERY: i32 = 1026;
     const EVENT_QUIT: u32 = 700;
@@ -204,12 +207,20 @@ mod openvr {
                         return Ok(());
                     }
                 }
-                let (mut no_flag, mut no_charge) = (0, 0);
+                let (mut no_flag, mut no_charge, mut no_charging) = (0, 0, 0);
                 let provides = get_bool(HMD, PROVIDES_BATTERY, &mut no_flag);
                 let charge = get_float(HMD, BATTERY_PERCENTAGE, &mut no_charge);
+                let charging = get_bool(HMD, IS_CHARGING, &mut no_charging);
                 // Not every driver sets the flag, so only an explicit "no" counts.
-                let known = no_charge == 0 && (provides || no_flag != 0);
-                set(Slot::SteamVr, Some(Headset { runtime: "SteamVR", battery: percent(charge).filter(|_| known) }));
+                let has_battery = provides || no_flag != 0;
+                set(
+                    Slot::SteamVr,
+                    Some(Headset {
+                        runtime: "SteamVR",
+                        battery: percent(charge).filter(|_| has_battery && no_charge == 0),
+                        charging: (has_battery && no_charging == 0).then_some(charging),
+                    }),
+                );
                 std::thread::sleep(POLL);
                 if !enabled() {
                     return Ok(());
@@ -296,7 +307,8 @@ mod monado {
                 let (mut present, mut charging, mut charge) = (false, false, 0.0);
                 let ok = battery_status(connection.root, head, &mut present, &mut charging, &mut charge) == 0;
                 let battery = percent(charge).filter(|_| ok && present);
-                set(Slot::Monado, Some(Headset { runtime: "WiVRn or Monado", battery }));
+                let charging = (ok && present).then_some(charging);
+                set(Slot::Monado, Some(Headset { runtime: "WiVRn or Monado", battery, charging }));
                 if !ok {
                     // Either a headset without a battery or a lost connection; reconnecting tells.
                     std::thread::sleep(RETRY_PAUSE);
