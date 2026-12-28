@@ -8,7 +8,7 @@ use crate::palette::{self, Palette};
 use crate::template::Source;
 use crate::timeline::{NEW_CLIP_LEN, Timeline};
 use crate::tour::{self, Places, Progress, Tour};
-use crate::{extension_menu, extensions, heart, music, stage, template, theme, update, weather};
+use crate::{block_editor, extension_menu, extensions, heart, music, stage, template, theme, update, weather};
 use eframe::egui::{self, Align2, Area, Frame, Margin, Order, Popup, util::undoer::Undoer};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -42,6 +42,8 @@ pub struct App {
     palette: Palette,
     extension_menu: extension_menu::Menu,
     dialog: Option<Dialog>,
+    /// What the dialog about a block is editing.
+    block: Option<block_editor::Editor>,
     history: Undoer<Project>,
     tour: Tour,
     /// Location text and when it last changed, so typing doesn't geocode every prefix.
@@ -84,6 +86,7 @@ impl App {
             palette: Palette::default(),
             extension_menu: extension_menu::Menu::default(),
             dialog: None,
+            block: None,
             history: Undoer::default(),
             tour,
             weather_edit: (String::new(), Instant::now()),
@@ -125,7 +128,24 @@ impl App {
 
     fn show_dialog(&mut self, ctx: &egui::Context, s: &mut Shared) {
         let Some(dialog) = self.dialog else { return };
+        if dialog == Dialog::Block {
+            let Some(mut block) = self.block.take() else {
+                self.dialog = None;
+                return;
+            };
+            let title = block.title();
+            let (next, closed) = dialog::small(ctx, &title, |ui| block.show(ui, &s.project, &mut s.settings));
+            if closed {
+                block.finish(&mut s.project);
+                self.dialog = next;
+                ctx.request_repaint();
+            } else {
+                self.block = Some(block);
+            }
+            return;
+        }
         let (next, closed) = match dialog {
+            Dialog::Block => return,
             Dialog::Settings(page) => dialog::show(ctx, "Settings", |ui| self.settings(ui, s, page)),
             Dialog::Extensions(_) => dialog::show(ctx, "Extensions", |ui| {
                 self.extension_menu.show(ui, &mut s.settings).or(Some(dialog))
@@ -370,6 +390,12 @@ impl App {
             Some(editor::Action::Optional) => {
                 if let Some(id) = self.timeline.selected {
                     self.editor.make_optional(ctx, project, id);
+                }
+            }
+            Some(editor::Action::Block(at)) => {
+                self.block = self.timeline.selected.and_then(|id| block_editor::Editor::open(project, id, at));
+                if self.block.is_some() {
+                    self.open(Dialog::Block);
                 }
             }
             Some(editor::Action::LiveInfo) => self.open(Dialog::LiveInfo),

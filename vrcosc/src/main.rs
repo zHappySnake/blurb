@@ -3,6 +3,7 @@
 
 mod api;
 mod app;
+mod block_editor;
 mod blocks;
 mod dialog;
 mod editor;

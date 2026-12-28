@@ -1,4 +1,4 @@
-//! Writing one message: the text with its variables as blocks, suggestions while typing `{{`,
+//! Writing one message: the text with its variables as blocks to click, suggestions while typing `{{`,
 //! and how the result reads in VRChat.
 
 use crate::blocks::{self, Block};
@@ -33,6 +33,8 @@ pub enum Action {
     /// Hide the selected text while a variable in it has no data.
     Optional,
     LiveInfo,
+    /// Change the block at this place in the text as it's edited, in characters.
+    Block(usize),
     /// Show what this needs to work.
     SetUp(Source),
 }
@@ -242,7 +244,7 @@ fn draw_blocks(ui: &egui::Ui, out: &egui::text_edit::TextEditOutput) -> Option<(
 /// What a block says when the pointer is on it.
 fn hint(ui: &mut egui::Ui, c: char) {
     let Some(block) = Block::of(c) else {
-        ui.label("What's between these hides while something in it is empty.");
+        ui.label("What's between these hides while something in it is empty. Click to change that.");
         return;
     };
     let value = match template::find(&block.name) {
@@ -251,6 +253,7 @@ fn hint(ui: &mut egui::Ui, c: char) {
         Some(_) => template::value(&block.expr()).map_or("Nothing to show right now".into(), |v| format!("Now: {v}")),
     };
     ui.label(value);
+    ui.label(RichText::new("Click to change it").small().color(theme::MUTED));
 }
 
 impl Editor {
@@ -292,11 +295,11 @@ impl Editor {
         // A long message scrolls, so what's under it stays in view.
         let height = (ui.available_height() * 0.6).max(84.0);
         let clip = project.get_mut(id)?;
-        let text_rect = ScrollArea::vertical()
+        let text_area = ScrollArea::vertical()
             .id_salt(("text", id))
             .max_height(height)
-            .show(ui, |ui| self.text_box(ui, id, &mut clip.text, settings))
-            .inner_rect;
+            .show(ui, |ui| self.text_box(ui, id, &mut clip.text, settings));
+        let (text_rect, clicked) = (text_area.inner_rect, text_area.inner);
 
         let rendered = template::render(&clip.text);
         let kept = template::clamp_to_chatbox(&rendered);
@@ -345,6 +348,9 @@ impl Editor {
             (picked, if live.clicked() { Some(Action::LiveInfo) } else { action })
         });
         let (picked, mut action) = row.inner;
+        if let Some(at) = clicked {
+            action = Some(Action::Block(at));
+        }
         if let Some(s) = picked {
             self.insert(ui.ctx(), project, id, &s);
         }
@@ -393,7 +399,8 @@ impl Editor {
         action
     }
 
-    fn text_box(&mut self, ui: &mut egui::Ui, clip: u64, saved: &mut String, settings: &mut Settings) {
+    /// Returns the block that was clicked.
+    fn text_box(&mut self, ui: &mut egui::Ui, clip: u64, saved: &mut String, settings: &mut Settings) -> Option<usize> {
         let mut display = blocks::to_display(saved);
         let text = &mut display;
         let id = text_id(clip);
@@ -454,14 +461,17 @@ impl Editor {
             }
         });
         let hovered = draw_blocks(ui, &out);
-        if let Some((_, c)) = hovered {
+        let mut clicked = None;
+        if let Some((at, c)) = hovered {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            clicked = out.response.clicked().then_some(at);
             out.response.response.clone().on_hover_ui_at_pointer(|ui| hint(ui, c));
         }
         if out.response.changed() {
             save(&ctx, id, text, saved);
         }
 
-        let (Some((start, typed)), false) = (open, found.is_empty()) else { return };
+        let (Some((start, typed)), false) = (open, found.is_empty()) else { return clicked };
         let at = out.galley_pos + out.galley.pos_from_cursor(CCursor::new(start)).left_bottom().to_vec2();
         let area = Area::new(id.with("suggestions")).order(Order::Foreground).fixed_pos(at + egui::vec2(-12.0, 6.0)).show(&ctx, |ui| {
             Frame::popup(ui.style()).inner_margin(5.0).show(ui, |ui| {
@@ -494,6 +504,7 @@ impl Editor {
             self.focus = true;
             self.popup = None;
         }
+        clicked
     }
 }
 

@@ -228,7 +228,7 @@ pub fn setup(ui: &mut egui::Ui, source: Source, settings: &mut Settings) {
 
 fn status_line(ui: &mut egui::Ui, source: Source) {
     let tip = match source {
-        Source::Time => Some("For another time zone, add it like this: {{Time|Europe/Berlin}}."),
+        Source::Time => Some("For another time zone, add it to your message and click it there."),
         Source::Computer => Some("Only the number is added, so type % or GB after it yourself."),
         _ => None,
     };

@@ -18,7 +18,12 @@ pub enum Dialog {
     /// With this one selected, or the last one.
     Extensions(Option<Source>),
     LiveInfo,
+    /// A block in a message. What it's about is in the app's `block`.
+    Block,
 }
+
+/// Width of a dialog for one small thing. It's as high as it needs to be.
+const SMALL: f32 = 420.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Page {
@@ -71,6 +76,21 @@ pub fn show<R>(ctx: &Context, title: &str, content: impl FnOnce(&mut Ui) -> R) -
     let closed = response.should_close();
     let (result, button) = response.inner;
     (result, closed || button)
+}
+
+/// Like [`show`], but only as large as it has to be. `content` has its own button to close it, and returns whether to.
+pub fn small<R>(ctx: &Context, title: &str, content: impl FnOnce(&mut Ui) -> (bool, R)) -> (R, bool) {
+    let frame = Frame::popup(&ctx.global_style()).inner_margin(Margin::same(PADDING));
+    let modal = Modal::new(Id::unique("small dialog")).backdrop_color(Color32::from_black_alpha(165)).frame(frame);
+    let response = modal.show(ctx, |ui| {
+        ui.set_width(SMALL);
+        ui.label(RichText::new(title).font(theme::medium(18.0)));
+        ui.add_space(4.0);
+        content(ui)
+    });
+    let closed = response.should_close();
+    let (close, result) = response.inner;
+    (result, closed || close)
 }
 
 /// A list to choose from on the left and what was chosen on the right, down to `bottom` above the lower edge. `id`

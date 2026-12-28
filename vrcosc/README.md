@@ -26,7 +26,8 @@ Writing a message:
 
 - The welcome tour asks what you want to show, and the app leaves out the rest. Change it any time under [**Extensions**](#extensions).
 - **Add live info** has the time, your song, the weather and more, with their current values.
-- You can also type `{{` for a list. Use the arrow keys and **Enter**, or click one. A misspelled variable is underlined.
+- Live info shows up as a block in your message. Click a block to change what it shows, its time zone or city, or to hide it while there's nothing to show. Delete, copy and paste it like a letter.
+- You can also type `{{` for a list. Use the arrow keys and **Enter**, or click one. A block with a `?` is one vrcosc doesn't know.
 - If something has no data, such as a song while nothing plays, the app says so and offers to hide that line while it's empty.
 - An empty message is a pause.
 - If it gets too long, the part VRChat would cut off is shown crossed out below it.
@@ -84,7 +85,7 @@ The app asks GitHub for the newest release when it starts and then once a day. I
 
 ## Variables
 
-Write `{{Name}}` in a clip. Stats are sampled once a second in the background.
+You don't need these names in the app, where each one is a block. They're how messages are saved and copied, and typing or pasting `{{Name}}` makes a block too. Stats are sampled once a second in the background.
 
 | Variable | Example | Notes |
 |---|---|---|
@@ -120,7 +121,9 @@ To add a variable, add a `VarInfo` entry with its source to `VARIABLES` in `src/
 
 ## Optional text
 
-Put `[[` and `]]` around text to hide it while a variable inside has no data. `[[❤️ {{Heartbeat}} bpm]]` shows `❤️ 72 bpm`, or nothing at all without a heart rate. **Hide this line when empty** adds them for you when something has no data. In the timeline, **Options → Hide selected text when empty** wraps the selected text.
+Click a block and turn on **Hide while there's nothing to show** to hide it, along with the text you set before and after it. A part with several blocks that hides together has a handle at each end. Click one to always show that part again.
+
+This is saved with `[[` and `]]` around the part, which you can also type or paste. `[[❤️ {{Heartbeat}} bpm]]` shows `❤️ 72 bpm`, or nothing at all without a heart rate. **Hide this line when empty** does it for you when something has no data. In the timeline, **Options → Hide selected text when empty** does it for the selected text.
 
 - No data means the variable is empty, `N/A` or still loading (`…`). A `0` counts as data.
 - With several variables in one section, all of them need data. Use a section for each to hide them separately: `[[❤️ {{Heartbeat}}]][[ 🔋 {{TrackerBattery}}%]]`.
@@ -192,6 +195,7 @@ A song the extension stops updating is dropped after 90 seconds. **Extensions �
 | `src/script.rs` | Lua sandbox for custom extensions |
 | `src/dialog.rs` | Frame and columns of the large dialogs |
 | `src/extension_menu.rs` | Extensions dialog |
+| `src/blocks.rs`, `src/block_editor.rs` | Variables as blocks in the text box, and the dialog to change one. `fonts/blocks.ttf` holds their place |
 | `src/template.rs` | `{{Variable}}` and `[[optional]]` rendering, chatbox limits |
 | `src/api.rs` | Local HTTP API for the browser extension |
 | `src/emoji.rs` | Emoji grid and insert-at-cursor helpers |

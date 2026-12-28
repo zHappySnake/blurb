@@ -64,12 +64,38 @@ pub struct VarInfo {
     pub description: &'static str,
 }
 
+/// What can be set for a variable, after a `|`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Options {
+    None,
+    Zone,
+    Place,
+    /// In characters.
+    Width,
+}
+
+impl VarInfo {
+    pub fn options(&self) -> Options {
+        match self.source {
+            Source::Time => Options::Zone,
+            Source::Weather => Options::Place,
+            _ if self.name == "SongBar" => Options::Width,
+            _ => Options::None,
+        }
+    }
+}
+
+/// Names of all time zones.
+pub fn zones() -> impl Iterator<Item = &'static str> {
+    chrono_tz::TZ_VARIANTS.iter().map(|z| z.name())
+}
+
 pub const VARIABLES: &[VarInfo] = &[
-    VarInfo { name: "Time", label: "Time", source: Source::Time, description: "Local time, 24h (14:05). Time|Europe/Berlin for another zone" },
-    VarInfo { name: "Time12", label: "Time (AM/PM)", source: Source::Time, description: "Local time, 12h (2:05 PM). Accepts |Zone too" },
-    VarInfo { name: "Date", label: "Date", source: Source::Time, description: "Local date (2026-11-29). Accepts |Zone too" },
-    VarInfo { name: "Weekday", label: "Day of the week", source: Source::Time, description: "Day of the week (Sunday). Accepts |Zone too" },
-    VarInfo { name: "Weather", label: "Weather", source: Source::Weather, description: "Conditions and temperature (Partly cloudy, 12°C). Weather|Tokyo for another place" },
+    VarInfo { name: "Time", label: "Time", source: Source::Time, description: "Local time, 24h (14:05)" },
+    VarInfo { name: "Time12", label: "Time (AM/PM)", source: Source::Time, description: "Local time, 12h (2:05 PM)" },
+    VarInfo { name: "Date", label: "Date", source: Source::Time, description: "Local date (2026-11-29)" },
+    VarInfo { name: "Weekday", label: "Day of the week", source: Source::Time, description: "Day of the week (Sunday)" },
+    VarInfo { name: "Weather", label: "Weather", source: Source::Weather, description: "Conditions and temperature (Partly cloudy, 12°C)" },
     VarInfo { name: "WeatherIcon", label: "Weather emoji", source: Source::Weather, description: "Weather emoji (⛅)" },
     VarInfo { name: "Condition", label: "Conditions", source: Source::Weather, description: "Weather conditions (Partly cloudy)" },
     VarInfo { name: "Temp", label: "Temperature", source: Source::Weather, description: "Temperature (12°C)" },
@@ -111,7 +137,7 @@ pub const VARIABLES: &[VarInfo] = &[
     VarInfo { name: "SongLength", label: "Song length", source: Source::Music, description: "Song length (3:45)" },
     VarInfo { name: "SongRemaining", label: "Time left in the song", source: Source::Music, description: "Time left (2:22)" },
     VarInfo { name: "SongProgress", label: "Song progress in %", source: Source::Music, description: "Progress in % (37)" },
-    VarInfo { name: "SongBar", label: "Song progress bar", source: Source::Music, description: "Progress bar (━━━●──────). SongBar|20 for a longer one" },
+    VarInfo { name: "SongBar", label: "Song progress bar", source: Source::Music, description: "Progress bar (━━━●──────)" },
     VarInfo { name: "SongStatus", label: "Play or pause symbol", source: Source::Music, description: "▶ when playing, ⏸ when paused" },
 ];
 
@@ -122,6 +148,14 @@ pub fn built_in(name: &str) -> Option<&'static VarInfo> {
 /// Any variable there is, also when its extension is off.
 pub fn find(name: &str) -> Option<&'static VarInfo> {
     built_in(name).or_else(|| extensions::find_variable(name))
+}
+
+/// All variables of a source, also when it's off.
+pub fn of_source(source: Source) -> Vec<&'static VarInfo> {
+    match source {
+        Source::Custom(id) => extensions::get(id).map(|e| e.variables.clone()).unwrap_or_default(),
+        _ => VARIABLES.iter().filter(|v| v.source == source).collect(),
+    }
 }
 
 /// The variables to pick from. Custom extensions have to be turned on in their menu first, where it says what they
