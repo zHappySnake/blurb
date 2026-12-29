@@ -49,9 +49,9 @@ Stopping or quitting clears the bubble in VRChat.
 For messages that overlap, pauses and exact times, choose **Timeline** under **Settings → Messages**. A project that already has gaps or overlapping messages opens there by itself. Switching such a project back to the list asks first, since it removes the gaps.
 
 - **Click** empty space to add a message. **Drag** it to move it, or drag its **edges** to resize it.
-- There are two **layers**. The top one covers the bottom one, which is shaded where it's hidden. A message with nothing to say, for example because all its [optional text](#optional-text) is hidden, is drawn as an outline and covers nothing. Drag a message up or down to change its layer.
+- Messages sit on **layers**. Higher ones cover the ones below, which are shaded where they're hidden. **Add layer** puts another one on top, as many as you want. To remove an empty one, **right-click** it. When they don't all fit, **scroll** to see the rest. A message with nothing to say, for example because all its [optional text](#optional-text) is hidden, is drawn as an outline and covers nothing. Drag a message up or down to change its layer.
 - Drag the **ruler** to scrub. Drag the **marker at the end** to change when it starts over.
-- **Ctrl+scroll** zooms, **scroll** pans while zoomed in, and **Show everything** zooms back out. Hold **Shift** while dragging to turn off 0.25 s snapping.
+- **Ctrl+scroll** zooms, **scroll** pans while zoomed in (**Shift+scroll** when there are more layers than fit), and **Show everything** zooms back out. Hold **Shift** while dragging to turn off 0.25 s snapping.
 - **Options**, or **right-click** a message, has exact times, duplicate, delete, and hiding text that has no data.
 
 The project autosaves to `~/.config/vrcosc/project.json`.

@@ -875,7 +875,7 @@ mod tests {
         assert_eq!(after("{{Time}}", Edit::Emoji(0, "🐱".into())).0, "{{Time}}🐱");
         assert_eq!(after("a\nb", Edit::Remove(0)).0, "b");
 
-        let mut p = Project { length: 5.0, clips: vec![], next_id: 1 };
+        let mut p = Project { length: 5.0, clips: vec![], next_id: 1, layers: 1 };
         let id = p.add_clip(0, 0.0, 5.0, "a\nCPU".into());
         let mut e = Editor::default();
         e.insert(&mut p, id, "{{CPU}}");

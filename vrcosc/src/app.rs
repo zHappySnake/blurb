@@ -311,6 +311,14 @@ impl App {
         if theme::menu_item(ui, true, "Add message", "") {
             self.add(project, pos, true);
         }
+        if theme::menu_item(ui, true, "Add layer", "") {
+            self.add_layer(project);
+        }
+        if let Some(layer) = self.timeline.menu_layer
+            && theme::menu_item(ui, project.can_remove_layer(layer), "Remove this layer", "")
+        {
+            project.remove_layer(layer);
+        }
         self.undo_items(ui, project);
         if theme::menu_item(ui, true, "Back to the start", "Home") {
             s.playback.seek(0.0);
@@ -323,14 +331,21 @@ impl App {
     /// The buttons above the timeline.
     fn timeline_bar(&mut self, ui: &mut egui::Ui, project: &mut Project, pos: f64) {
         ui.horizontal(|ui| {
+            // In a small window, the button to zoom out takes the place of the label.
+            let label = self.timeline.fit || ui.available_width() >= 690.0;
             if ui.button("Add message").clicked() {
                 self.add(project, pos, true);
             }
+            if ui.button("Add layer").on_hover_text("Messages on higher layers cover the ones below").clicked() {
+                self.add_layer(project);
+            }
             ui.add_space(8.0);
-            ui.label("Starts over after");
+            if label {
+                ui.label("Starts over after");
+            }
             let shortest = project.last_end().max(MIN_LENGTH);
             let length = theme::seconds(&mut project.length).range(shortest..=3600.0).speed(0.25);
-            ui.add(length);
+            ui.add(length).on_hover_text("How long until the messages start over");
             if !self.timeline.fit && ui.button("Show everything").clicked() {
                 self.timeline.fit = true;
             }
@@ -449,6 +464,11 @@ impl App {
         self.editor.focus = true;
     }
 
+    fn add_layer(&mut self, project: &mut Project) {
+        project.add_layer();
+        self.timeline.show_top_layer();
+    }
+
     fn duplicate(&mut self, project: &mut Project, timeline: bool) {
         if let Some(c) = self.timeline.selected.and_then(|id| project.get(id)).cloned() {
             self.timeline.selected = Some(if timeline {
@@ -552,9 +572,11 @@ impl eframe::App for App {
         let frame = Frame::new().fill(theme::GROUND).inner_margin(Margin { left: 18, right: 18, top: 6, bottom: 4 });
         let before = self.timeline.selected;
         if timeline_view {
+            // Leaves room to write below, after the buttons above the timeline.
+            let room = ui.available_height() - 184.0 - 42.0;
             egui::Panel::top("loop").frame(frame).show_separator_line(false).show(ui, |ui| {
                 self.timeline_bar(ui, &mut s.project, pos);
-                let out = self.timeline.show(ui, &mut s.project, pos);
+                let out = self.timeline.show(ui, &mut s.project, pos, room);
                 if let Some(t) = out.seek {
                     s.playback.seek(t);
                 }

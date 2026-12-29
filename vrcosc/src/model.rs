@@ -10,8 +10,12 @@ pub const MIN_LENGTH: f64 = 2.0;
 pub const MAX_CHARS: usize = 144;
 pub const MAX_LINES: usize = 9;
 
-/// Timeline layers. Higher ones take priority.
+/// How many timeline layers a project starts with. Higher ones take priority.
 pub const LAYERS: usize = 2;
+
+fn default_layers() -> usize {
+    LAYERS
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Clip {
@@ -36,11 +40,14 @@ pub struct Project {
     pub length: f64,
     pub clips: Vec<Clip>,
     pub next_id: u64,
+    /// Timeline layers, including empty ones. Read it with `layer_count`. Older files always had two.
+    #[serde(default = "default_layers")]
+    pub layers: usize,
 }
 
 impl Default for Project {
     fn default() -> Self {
-        let mut p = Self { length: 20.0, clips: Vec::new(), next_id: 1 };
+        let mut p = Self { length: 20.0, clips: Vec::new(), next_id: 1, layers: LAYERS };
         p.add_clip(0, 0.0, 10.0, "Hello!".into());
         p.add_clip(0, 10.0, 10.0, "It's {{Time}} for me".into());
         p
@@ -101,7 +108,36 @@ impl Project {
 
     /// Texts of the clips at time `t`, top layer first.
     pub fn texts_at(&self, t: f64) -> Vec<String> {
-        (0..LAYERS).rev().filter_map(|layer| self.clip_at(layer, t)).map(|c| c.text.clone()).collect()
+        let mut clips: Vec<_> = self.clips.iter().filter(|c| t >= c.start && t < c.end()).collect();
+        clips.sort_by_key(|c| std::cmp::Reverse(c.layer));
+        clips.into_iter().map(|c| c.text.clone()).collect()
+    }
+
+    /// At least one, and enough for every clip.
+    pub fn layer_count(&self) -> usize {
+        self.clips.iter().map(|c| c.layer + 1).fold(self.layers.max(1), usize::max)
+    }
+
+    /// Add an empty layer on top.
+    pub fn add_layer(&mut self) {
+        self.layers = self.layer_count() + 1;
+    }
+
+    /// Only empty layers can go, and never the last one.
+    pub fn can_remove_layer(&self, layer: usize) -> bool {
+        let count = self.layer_count();
+        count > 1 && layer < count && !self.clips.iter().any(|c| c.layer == layer)
+    }
+
+    /// Remove an empty layer. The ones above move down.
+    pub fn remove_layer(&mut self, layer: usize) {
+        if !self.can_remove_layer(layer) {
+            return;
+        }
+        self.layers = self.layer_count() - 1;
+        for c in self.clips.iter_mut().filter(|c| c.layer > layer) {
+            c.layer -= 1;
+        }
     }
 
     /// Move a clip to another layer, starting at `start`. Does nothing if it would overlap there.
@@ -170,6 +206,7 @@ impl Project {
     /// Turn any project into a list: one layer, in order of start time, no gaps.
     pub fn line_up(&mut self) {
         self.clips.sort_by(|a, b| a.start.total_cmp(&b.start).then(b.layer.cmp(&a.layer)));
+        self.layers = LAYERS;
         self.arrange();
     }
 
@@ -414,7 +451,7 @@ mod tests {
     use super::*;
 
     fn proj() -> Project {
-        let mut p = Project { length: 30.0, clips: vec![], next_id: 1 };
+        let mut p = Project { length: 30.0, clips: vec![], next_id: 1, layers: LAYERS };
         p.add_clip(0, 0.0, 5.0, "a".into());
         p.add_clip(0, 10.0, 5.0, "b".into());
         p
@@ -472,6 +509,40 @@ mod tests {
         assert_eq!((p.get(top).unwrap().layer, p.get(top).unwrap().start), (1, 3.0));
         assert!(p.move_to_layer(top, 0, 25.0));
         assert_eq!((p.get(top).unwrap().layer, p.get(top).unwrap().start), (0, 21.0));
+    }
+
+    #[test]
+    fn any_number_of_layers() {
+        let mut p = proj();
+        for _ in 0..3 {
+            p.add_layer();
+        }
+        assert_eq!(p.layer_count(), 5);
+        p.add_clip(4, 0.0, 5.0, "top".into());
+        p.add_clip(2, 0.0, 5.0, "middle".into());
+        assert_eq!(p.texts_at(1.0), ["top", "middle", "a"]);
+
+        // Ones with messages stay.
+        p.remove_layer(2);
+        assert_eq!(p.layer_count(), 5);
+        p.remove_layer(3);
+        p.remove_layer(1);
+        assert_eq!((p.layer_count(), p.texts_at(1.0)), (3, vec!["top".into(), "middle".into(), "a".into()]));
+
+        let mut one = Project { layers: 1, ..proj() };
+        one.clips.clear();
+        one.remove_layer(0);
+        assert_eq!(one.layer_count(), 1);
+    }
+
+    #[test]
+    fn layers_are_saved_and_older_files_have_two() {
+        let mut p = proj();
+        p.add_layer();
+        let loaded: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(loaded, p);
+        let old: Project = serde_json::from_str(r#"{"length":5.0,"next_id":1,"clips":[]}"#).unwrap();
+        assert_eq!(old.layer_count(), 2);
     }
 
     #[test]
