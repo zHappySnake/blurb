@@ -510,7 +510,7 @@ mod tests {
 
     /// Open something in a message, change it, and return the message.
     fn edit(text: &str, target: Target, change: impl FnOnce(&mut Content)) -> String {
-        let mut p = Project { length: 5.0, clips: vec![], next_id: 1 };
+        let mut p = Project { length: 5.0, clips: vec![], next_id: 1, layers: 1 };
         let id = p.add_clip(0, 0.0, 5.0, text.into());
         let mut editor = Editor::open(&p, id, target).unwrap_or_else(|| panic!("nothing at {target:?} in {text}"));
         change(&mut editor.content);

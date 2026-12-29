@@ -1,8 +1,9 @@
 //! Layered timeline: drag clips to move them in time or to another layer, drag edges to resize, drag the ruler to scrub,
 //! drag the loop marker to change length, click empty space to add a clip. Clips show what they say right now.
-//! The whole loop fits the window until you zoom in with Ctrl+scroll. Hold Shift to disable snapping.
+//! The whole loop fits the window until you zoom in with Ctrl+scroll. Layers scroll when there isn't room
+//! for all of them. Hold Shift to disable snapping.
 
-use crate::model::{LAYERS, MIN_CLIP, MIN_LENGTH, Project};
+use crate::model::{MIN_CLIP, MIN_LENGTH, Project};
 use crate::template::{self, Token};
 use crate::theme::{self, mix};
 use eframe::egui::{
@@ -13,7 +14,11 @@ use eframe::egui::{
 const RULER_H: f32 = 24.0;
 /// Height of one layer.
 const LAYER_H: f32 = 66.0;
-pub const HEIGHT: f32 = RULER_H + LAYER_H * LAYERS as f32;
+/// This many layers always get their full height, however small the window is.
+const MIN_VISIBLE: usize = 2;
+/// How close to the edge a dragged clip scrolls the layers, and how fast, in pixels per second.
+const AUTO_SCROLL_PX: f32 = 14.0;
+const AUTO_SCROLL_SPEED: f32 = 260.0;
 /// Room kept after the loop end, for its handle.
 const END_PAD: f32 = 28.0;
 const EDGE_PX: f32 = 7.0;
@@ -44,12 +49,18 @@ pub struct Timeline {
     pub fit: bool,
     /// The clip that was right-clicked last, if it wasn't empty space.
     pub menu_clip: Option<u64>,
+    /// The layer that was right-clicked last.
+    pub menu_layer: Option<usize>,
+    /// Vertical scroll in pixels, from the top layer.
+    layer_scroll: f32,
+    /// The selected clip whose layer was scrolled into view.
+    revealed: Option<u64>,
     drag: Option<Drag>,
 }
 
 impl Default for Timeline {
     fn default() -> Self {
-        Self { px_per_sec: 30.0, scroll: 0.0, selected: None, fit: true, menu_clip: None, drag: None }
+        Self { px_per_sec: 30.0, scroll: 0.0, selected: None, fit: true, menu_clip: None, menu_layer: None, layer_scroll: 0.0, revealed: None, drag: None }
     }
 }
 
@@ -77,20 +88,25 @@ pub fn format_time(t: f64) -> String {
 }
 
 impl Timeline {
-    pub fn show(&mut self, ui: &mut egui::Ui, project: &mut Project, playhead: f64) -> Output {
-                let width = ui.available_width();
+    /// Bring the top layer into view.
+    pub fn show_top_layer(&mut self) {
+        self.layer_scroll = 0.0;
+    }
+
+    /// Takes up to `room` of height, and scrolls the layers when they need more.
+    pub fn show(&mut self, ui: &mut egui::Ui, project: &mut Project, playhead: f64, room: f32) -> Output {
+        let layers = project.layer_count();
+        let layers_h = layers as f32 * LAYER_H;
+        let track_h = layers_h.min((room - RULER_H).max(MIN_VISIBLE as f32 * LAYER_H));
+        let width = ui.available_width();
         let (rect, resp) =
-            ui.allocate_exact_size(Vec2::new(width, HEIGHT), Sense::click_and_drag());
+            ui.allocate_exact_size(Vec2::new(width, RULER_H + track_h), Sense::click_and_drag());
         let mut out = Output { response: resp.clone(), seek: None, added: false };
         let ruler = Rect::from_min_size(rect.min, Vec2::new(width, RULER_H));
         let track = Rect::from_min_max(Pos2::new(rect.min.x, ruler.max.y), rect.max);
 
         let x_of = |t: f64, scroll: f64, pps: f32| rect.min.x + ((t - scroll) as f32) * pps;
         let t_of = |x: f32, scroll: f64, pps: f32| scroll + ((x - rect.min.x) / pps) as f64;
-
-        // The top layer is drawn first.
-        let layer_top = |layer: usize| track.min.y + (LAYERS - 1).saturating_sub(layer) as f32 * LAYER_H;
-        let layer_at = |y: f32| LAYERS - 1 - (((y - track.min.y) / LAYER_H).max(0.0) as usize).min(LAYERS - 1);
 
         // ---- Pan & zoom ----
         let fit_pps = (width - END_PAD) / project.length as f32;
@@ -109,12 +125,47 @@ impl Timeline {
                 self.fit = self.px_per_sec <= fit_pps;
                 self.scroll = anchor_t - ((anchor_x - rect.min.x) / self.px_per_sec) as f64;
             }
-            let d = if scroll_delta.x.abs() > scroll_delta.y.abs() { scroll_delta.x } else { scroll_delta.y };
-            self.scroll -= (d / self.px_per_sec) as f64;
+            // Up and down is for the layers when they don't all fit, and otherwise pans too.
+            let sideways = scroll_delta.x.abs() > scroll_delta.y.abs();
+            if !sideways && layers_h > track_h {
+                self.layer_scroll -= scroll_delta.y;
+            } else {
+                let d = if sideways { scroll_delta.x } else { scroll_delta.y };
+                self.scroll -= (d / self.px_per_sec) as f64;
+            }
         }
         let visible = (width / self.px_per_sec) as f64;
         let max_scroll = (project.length + (END_PAD / self.px_per_sec) as f64 - visible).max(0.0);
         self.scroll = self.scroll.clamp(0.0, max_scroll);
+
+        // ---- Layers ----
+        if let (Some(Drag { kind: DragKind::Move { .. }, .. }), Some(p)) = (self.drag, resp.interact_pointer_pos())
+            && layers_h > track_h
+        {
+            // Take a dragged clip to layers that are out of view.
+            let step = AUTO_SCROLL_SPEED * ui.input(|i| i.stable_dt).min(0.1);
+            if p.y < track.min.y + AUTO_SCROLL_PX {
+                self.layer_scroll -= step;
+                ui.ctx().request_repaint();
+            } else if p.y > track.max.y - AUTO_SCROLL_PX {
+                self.layer_scroll += step;
+                ui.ctx().request_repaint();
+            }
+        } else if self.drag.is_none() && self.revealed != self.selected {
+            self.revealed = self.selected;
+            if let Some(c) = self.selected.and_then(|id| project.get(id)) {
+                let top = (layers - 1 - c.layer) as f32 * LAYER_H;
+                self.layer_scroll = self.layer_scroll.clamp(top + LAYER_H - track_h, top);
+            }
+        }
+        self.layer_scroll = self.layer_scroll.clamp(0.0, layers_h - track_h);
+        // The top layer is drawn first.
+        let layers_top = track.min.y - self.layer_scroll;
+        let layer_top = |layer: usize| layers_top + (layers - 1).saturating_sub(layer) as f32 * LAYER_H;
+        let layer_at = |y: f32| {
+            let y = y.clamp(track.min.y, track.max.y - 1.0);
+            layers - 1 - (((y - layers_top) / LAYER_H).max(0.0) as usize).min(layers - 1)
+        };
 
         let (scroll, pps) = (self.scroll, self.px_per_sec);
         let snap_on = !ui.input(|i| i.modifiers.shift);
@@ -227,6 +278,7 @@ impl Timeline {
 
         if resp.secondary_clicked() {
             self.menu_clip = hovered_hit.and_then(|h| h.clip);
+            self.menu_layer = pointer.filter(|p| track.contains(*p)).map(|p| layer_at(p.y));
             self.selected = self.menu_clip.or(self.selected);
         }
 
@@ -279,12 +331,17 @@ impl Timeline {
             t += minor;
         }
 
-        for layer in 0..LAYERS {
+        // Layers can be scrolled partly under the ruler.
+        let ruler_painter = painter;
+        let painter = ui.painter_at(track);
+        let is_empty = |layer: usize| !project.clips.iter().any(|c| c.layer == layer);
+        let explained = (1..layers).rev().find(|&layer| is_empty(layer));
+        for layer in 0..layers {
             let y = layer_top(layer);
-            if layer != LAYERS - 1 {
+            if layer != layers - 1 {
                 painter.line_segment([Pos2::new(rect.min.x, y), Pos2::new(rect.max.x, y)], Stroke::new(1.0, theme::LINE));
             }
-            if layer > 0 && !project.clips.iter().any(|c| c.layer == layer) {
+            if explained == Some(layer) {
                 painter.text(
                     Pos2::new(rect.min.x + 12.0, y + LAYER_H / 2.0),
                     Align2::LEFT_CENTER,
@@ -307,7 +364,7 @@ impl Timeline {
             let r = clip_rect(layer, start, start + dur);
             painter.rect_filled(r, radius, theme::GROUND);
             painter.rect_stroke(r, radius, Stroke::new(1.0, theme::MUTED), StrokeKind::Inside);
-            painter.with_clip_rect(r).text(r.center(), Align2::CENTER_CENTER, "Add here", FontId::proportional(13.0), theme::TEXT);
+            painter.with_clip_rect(r.intersect(track)).text(r.center(), Align2::CENTER_CENTER, "Add here", FontId::proportional(13.0), theme::TEXT);
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         }
 
@@ -320,7 +377,7 @@ impl Timeline {
 
         for (i, c) in project.clips.iter().enumerate() {
             let r = clip_rect(c.layer, c.start, c.end());
-            if r.max.x < rect.min.x || r.min.x > rect.max.x {
+            if !r.intersects(track) {
                 continue;
             }
             let selected = self.selected == Some(c.id);
@@ -344,7 +401,7 @@ impl Timeline {
                 let mut job = LayoutJob::simple(label.to_owned(), FontId::proportional(13.0), text_color, inner.width());
                 job.wrap.max_rows = 3;
                 let galley = painter.layout_job(job);
-                painter.with_clip_rect(inner.expand2(Vec2::new(2.0, 4.0)).intersect(rect)).galley(inner.min, galley, text_color);
+                painter.with_clip_rect(inner.expand2(Vec2::new(2.0, 4.0)).intersect(track)).galley(inner.min, galley, text_color);
             }
 
             // Shade the parts hidden behind a clip on a higher layer.
@@ -367,7 +424,17 @@ impl Timeline {
             }
         }
 
+        // How far the layers are scrolled.
+        if layers_h > track_h {
+            let bar = |from: f32, to: f32| {
+                let y = |at: f32| track.min.y + at / layers_h * track_h;
+                Rect::from_min_max(Pos2::new(track.max.x - 5.0, y(from) + 2.0), Pos2::new(track.max.x - 1.0, y(to) - 2.0))
+            };
+            painter.rect_filled(bar(self.layer_scroll, self.layer_scroll + track_h), 2.0, theme::MUTED.gamma_multiply(0.7));
+        }
+
         // Loop end: a line with a handle in the ruler.
+        let painter = ruler_painter;
         let hot = matches!(cursor_kind, Some(DragKind::LoopEnd));
         let end_color = if hot { theme::TEXT } else { theme::MUTED };
         painter.line_segment([Pos2::new(loop_x, ruler.min.y + 4.0), Pos2::new(loop_x, rect.max.y)], Stroke::new(2.0, end_color));
@@ -401,7 +468,7 @@ mod tests {
     fn drags_a_clip_to_another_layer() {
         let ctx = egui::Context::default();
         let mut timeline = Timeline { fit: false, ..Default::default() };
-        let mut project = Project { length: 30.0, clips: vec![], next_id: 1 };
+        let mut project = Project { length: 30.0, clips: vec![], next_id: 1, layers: 2 };
         let id = project.add_clip(0, 0.0, 5.0, "a".into());
         let mut origin = Pos2::ZERO;
         let mut time = 0.0;
@@ -415,7 +482,7 @@ mod tests {
             };
             let mut output = ctx.run_ui(input, |ui| {
                 origin = ui.next_widget_position();
-                timeline.show(ui, project, 0.0);
+                timeline.show(ui, project, 0.0, 300.0);
             });
             output.textures_delta.clear();
             origin
@@ -433,5 +500,33 @@ mod tests {
 
         let c = project.get(id).unwrap();
         assert_eq!((c.layer, c.start), (1, 10.0));
+    }
+
+    /// More layers than there's room for keep to it, and the selected clip's layer is in view.
+    #[test]
+    fn scrolls_layers_that_do_not_fit() {
+        let ctx = egui::Context::default();
+        let mut project = Project { length: 30.0, clips: vec![], next_id: 1, layers: 10 };
+        let bottom = project.add_clip(0, 0.0, 5.0, "bottom".into());
+        let top = project.add_clip(9, 0.0, 5.0, "top".into());
+        let mut timeline = Timeline::default();
+        let mut show = |timeline: &mut Timeline, room: f32| {
+            let mut height = 0.0;
+            let mut output = ctx.run_ui(RawInput::default(), |ui| {
+                height = timeline.show(ui, &mut project, 0.0, room).response.rect.height();
+            });
+            output.textures_delta.clear();
+            height
+        };
+        let room = RULER_H + LAYER_H * 3.0;
+        timeline.selected = Some(bottom);
+        assert_eq!(show(&mut timeline, room), room);
+        assert_eq!(timeline.layer_scroll, LAYER_H * 7.0);
+        timeline.selected = Some(top);
+        show(&mut timeline, room);
+        assert_eq!(timeline.layer_scroll, 0.0);
+        // Never less than two, and no more than there are.
+        assert_eq!(show(&mut timeline, 0.0), RULER_H + LAYER_H * 2.0);
+        assert_eq!(show(&mut timeline, 5000.0), RULER_H + LAYER_H * 10.0);
     }
 }
