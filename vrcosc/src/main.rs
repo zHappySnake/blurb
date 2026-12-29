@@ -42,6 +42,7 @@ fn main() -> eframe::Result {
     extensions::configure(&saved.settings);
     weather::configure(&saved.settings.weather_location, saved.settings.weather_units);
     music::configure(saved.settings.music_player, &saved.settings.music_symbols);
+    headset::configure(&saved.settings.headset_charging);
     heart::set_enabled(saved.settings.uses(template::Source::Heart));
     update::set_automatic(saved.settings.check_updates);
     let shared = Arc::new(Mutex::new(model::Shared {

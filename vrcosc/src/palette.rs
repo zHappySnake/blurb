@@ -2,7 +2,8 @@
 //! setup and connection state sits above its variables.
 
 use crate::emoji::EmojiPicker;
-use crate::model::Settings;
+use crate::headset::ChargingText;
+use crate::model::{MAX_CHARS, Settings};
 use crate::music::{Player, Symbols};
 use crate::template::{self, Source, VarInfo};
 use crate::{api, dialog, extension_menu, extensions, headset, heart, music, slimevr, theme, weather, ytmdesktop};
@@ -194,7 +195,7 @@ impl Palette {
 /// Whether there's a page for it in Settings.
 pub fn has_settings(source: Source) -> bool {
     match source {
-        Source::Weather | Source::Music => true,
+        Source::Weather | Source::Music | Source::Headset => true,
         Source::Custom(id) => extensions::get(id).is_some_and(|e| e.problem.is_none() && !e.manifest.settings.is_empty()),
         _ => false,
     }
@@ -222,11 +223,30 @@ pub fn setup(ui: &mut egui::Ui, source: Source, settings: &mut Settings, palette
         }
         // Says how each player is doing by itself.
         Source::Music => return music_setup(ui, settings, palette),
+        Source::Headset => charging_text(ui, &mut settings.headset_charging),
         Source::Custom(id) => extension_menu::fields(ui, id, settings),
         _ => {}
     }
     ui.add_space(4.0);
     status_line(ui, source);
+}
+
+/// What the headset charging info says.
+fn charging_text(ui: &mut egui::Ui, text: &mut ChargingText) {
+    dialog::heading(ui, "What \u{201c}Headset is charging\u{201d} says");
+    egui::Grid::new("charging").num_columns(2).spacing([14.0, 6.0]).show(ui, |ui| {
+        for (label, text) in [("Charging", &mut text.charging), ("Not charging", &mut text.not_charging)] {
+            ui.label(label);
+            ui.add(TextEdit::singleline(text).hint_text("Nothing").char_limit(MAX_CHARS).desired_width(220.0));
+            ui.end_row();
+        }
+    });
+    let note = "Leave one empty to show nothing then. Conditions still compare with Yes and No.";
+    theme::paragraph(ui, RichText::new(note).small().color(theme::MUTED));
+    let usual = ChargingText::default();
+    if *text != usual && ui.button("Use Yes and No").clicked() {
+        *text = usual;
+    }
 }
 
 fn status_line(ui: &mut egui::Ui, source: Source) {

@@ -101,7 +101,7 @@ You don't need these names in the app, where each one has a readable name. They'
 | `{{TrackerBattery}}` | `78` | Average charge of your active SlimeVR trackers in %. See [SlimeVR trackers](#slimevr-trackers) |
 | `{{TrackersActive}}`, `{{TrackersTotal}}` | `5`, `6` | SlimeVR trackers sending data, and all seen since the server started |
 | `{{HMDBattery}}` | `64` | Charge of your VR headset in %. See [Headset battery](#headset-battery) |
-| `{{HMDCharging}}` | `Yes` | Whether your VR headset is charging, `Yes` or `No` |
+| `{{HMDCharging}}` | `Yes` | Whether your VR headset is charging, `Yes` or `No`. Change what it says under **Settings → Headset** |
 | `{{Uptime}}` | `3h 12m` | Time since boot |
 | `{{CPU}}`, `{{CPUTemp}}`, `{{CPUName}}` | `23`, `54`, `AMD Ryzen 5 5600X…` | Usage in %, temperature in °C |
 | `{{RAMUsed}}`, `{{RAMFree}}`, `{{RAMTotal}}`, `{{RAMPercent}}` | `12.3`, `19.0`, `31.3`, `39` | GB, except `Percent` |
@@ -164,7 +164,7 @@ Start SlimeVR Server on this computer; the app finds it by itself. For example, 
 
 Start your VR runtime on this computer; the app finds it by itself. For example, `[[🥽 {{HMDBattery}}%]]` shows `🥽 64%`, or nothing outside VR.
 
-`{{HMDCharging}}` is `Yes` or `No`. To show a different emoji while charging, use it in a condition: `[[hide if HMDCharging is "No": ⚡ {{HMDBattery}}%]][[hide if HMDCharging is "Yes": 🥽 {{HMDBattery}}%]]`.
+`{{HMDCharging}}` is `Yes` or `No`. Under **Settings → Headset** you can choose your own text for each, or leave one empty to show nothing. Conditions always compare with `Yes` and `No`, whatever the text is. To show a different emoji while charging, use it in a condition: `[[hide if HMDCharging is "No": ⚡ {{HMDBattery}}%]][[hide if HMDCharging is "Yes": 🥽 {{HMDBattery}}%]]`.
 
 - **SteamVR** works on Windows and on 64-bit Intel/AMD Linux. **WiVRn** and **Monado** work on Linux, if they are the active OpenXR runtime.
 - The app never starts a runtime.

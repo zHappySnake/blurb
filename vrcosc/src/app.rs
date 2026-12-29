@@ -8,7 +8,7 @@ use crate::palette::{self, Palette};
 use crate::template::Source;
 use crate::timeline::{NEW_CLIP_LEN, Timeline};
 use crate::tour::{self, Places, Progress, Tour};
-use crate::{extension_menu, extensions, heart, music, piece_editor, stage, template, theme, update, weather, whats_new};
+use crate::{extension_menu, extensions, headset, heart, music, piece_editor, stage, template, theme, update, weather, whats_new};
 use eframe::egui::{self, Align2, Area, Frame, Margin, Order, Popup, util::undoer::Undoer};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -614,6 +614,7 @@ impl eframe::App for App {
         self.show_dialog(&ctx, s);
         // After everything that changes the settings.
         music::configure(s.settings.music_player, &s.settings.music_symbols);
+        headset::configure(&s.settings.headset_charging);
         extensions::configure(&s.settings);
 
         // Without the empty space at the bottom.
