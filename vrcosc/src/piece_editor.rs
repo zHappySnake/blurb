@@ -252,7 +252,7 @@ fn condition_fields(ui: &mut egui::Ui, label: &str, condition: &mut Condition, l
             }
         });
         if condition.test.compares() {
-            let now = template::value(&condition.expr).unwrap_or_default();
+            let now = condition.now().unwrap_or_default();
             let width = (FIELD - 130.0 - ui.spacing().item_spacing.x).max(60.0);
             if ui.add(TextEdit::singleline(&mut condition.value).hint_text(now).desired_width(width)).changed() {
                 condition.clean();
@@ -265,7 +265,7 @@ fn condition_fields(ui: &mut egui::Ui, label: &str, condition: &mut Condition, l
 /// What the condition means right now.
 fn outcome(ui: &mut egui::Ui, condition: &Condition, also_empty: bool) {
     let source = template::find(condition.expr.split('|').next().unwrap_or_default().trim()).map(|v| v.source);
-    let (text, color) = match (source, template::value(&condition.expr)) {
+    let (text, color) = match (source, condition.now()) {
         (None, _) => ("vrcosc doesn't know this one, so it can't check it.".into(), theme::WARN),
         (Some(s), _) if !extensions::on(s) => (format!("{} is turned off, so there's nothing to check.", s.label()), theme::WARN),
         (_, now) => {

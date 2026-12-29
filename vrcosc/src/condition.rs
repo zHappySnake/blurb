@@ -112,7 +112,12 @@ impl Condition {
 
     /// Whether to hide right now. Comparing with something that has no data is never true.
     pub fn met(&self) -> bool {
-        self.holds(template::value(&self.expr).as_deref())
+        self.holds(self.now().as_deref())
+    }
+
+    /// What it looks at right now.
+    pub fn now(&self) -> Option<String> {
+        if self.test.compares() { template::compared_value(&self.expr) } else { template::value(&self.expr) }
     }
 
     fn holds(&self, now: Option<&str>) -> bool {

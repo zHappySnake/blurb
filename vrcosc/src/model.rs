@@ -274,6 +274,7 @@ pub struct Settings {
     pub weather_units: crate::weather::Units,
     pub music_player: crate::music::Player,
     pub music_symbols: crate::music::Symbols,
+    pub headset_charging: crate::headset::ChargingText,
     /// The built-in extensions that are on. `None` in files from before there was a choice.
     pub uses: Option<Vec<Source>>,
     /// The custom extensions that are on, by folder name. Separate, so older versions can still read the file.
@@ -307,6 +308,7 @@ impl Default for Settings {
             weather_units: crate::weather::Units::Metric,
             music_player: Default::default(),
             music_symbols: Default::default(),
+            headset_charging: Default::default(),
             uses: None,
             extensions: Vec::new(),
             extension_settings: BTreeMap::new(),

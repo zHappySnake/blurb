@@ -145,7 +145,7 @@ pub const VARIABLES: &[VarInfo] = &[
     VarInfo { name: "TrackersActive", label: "Trackers on", source: Source::Trackers, description: "SlimeVR trackers sending data (5)" },
     VarInfo { name: "TrackersTotal", label: "Trackers in total", source: Source::Trackers, description: "SlimeVR trackers seen since the server started (6)" },
     VarInfo { name: "HMDBattery", label: "Headset battery in %", source: Source::Headset, description: "VR headset charge in % (64), from SteamVR, WiVRn or Monado" },
-    VarInfo { name: "HMDCharging", label: "Headset is charging", source: Source::Headset, description: "Whether the VR headset is charging (Yes or No)" },
+    VarInfo { name: "HMDCharging", label: "Headset is charging", source: Source::Headset, description: "Whether the VR headset is charging: Yes or No, or your own text from the Headset settings" },
     VarInfo { name: "Uptime", label: "Computer on for", source: Source::Computer, description: "Time since boot (3h 12m)" },
     VarInfo { name: "CPU", label: "Processor (CPU) use in %", source: Source::Computer, description: "CPU usage in % (23)" },
     VarInfo { name: "CPUTemp", label: "Processor (CPU) heat in °C", source: Source::Computer, description: "CPU temperature in °C (54)" },
@@ -250,7 +250,8 @@ fn lookup(expr: &str) -> Option<String> {
         "TrackersTotal" => Some(tracker_stat(|t| Some(t.total))),
         "HMDBattery" => Some(headset::headset().and_then(|h| h.battery).map_or_else(|| NA.into(), |b| b.to_string())),
         "HMDCharging" => {
-            Some(headset::headset().and_then(|h| h.charging).map_or(NA, |c| if c { "Yes" } else { "No" }).into())
+            let charging = headset::headset().and_then(|h| h.charging);
+            Some(charging.map_or_else(|| NA.into(), |c| headset::charging_text().get(c)))
         }
         _ => song_var(name).or_else(|| stat(name)),
     }
@@ -263,6 +264,14 @@ fn has_data(value: &str) -> bool {
 /// Current value of `Name` or `Name|arg`, or `None` if it has no data right now or doesn't exist.
 pub fn value(expr: &str) -> Option<String> {
     lookup(expr).filter(|v| has_data(v))
+}
+
+/// Like [`value`], but what conditions compare with: it stays the same when the user picks another text for it.
+pub fn compared_value(expr: &str) -> Option<String> {
+    if expr.trim() == "HMDCharging" && extensions::on(Source::Headset) {
+        return Some(headset::ChargingText::default().get(headset::headset()?.charging?));
+    }
+    value(expr)
 }
 
 /// Whether `Name` or `Name|arg` is something that can be filled in.
@@ -706,7 +715,26 @@ mod tests {
     }
 
     #[test]
+    fn charging_says_what_was_chosen() {
+        let _guard = api::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let text = "{{HMDCharging}}[[hide if HMDCharging is \"No\": !]][[hide if HMDCharging is empty: ?]]";
+        let show = |charging| {
+            headset::set_test_charging(Some(charging));
+            render(text)
+        };
+        let usual = [show(true), show(false)];
+        headset::configure(&headset::ChargingText { charging: "⚡ Plugged in".into(), not_charging: String::new() });
+        // Conditions still go by Yes and No, but no text is nothing to show.
+        let own = [show(true), show(false)];
+        headset::configure(&Default::default());
+        headset::set_test_charging(None);
+        assert_eq!(usual, ["Yes!?", "No?"]);
+        assert_eq!(own, ["⚡ Plugged in!?", ""]);
+    }
+
+    #[test]
     fn stats_resolve() {
+        let _guard = api::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for v in ["CPU", "RAMUsed", "RAMPercent", "VRAMTotal", "Uptime"] {
             let r = render(&format!("{{{{{v}}}}}"));
             assert!(!r.contains("{{"), "{v}: {r}");

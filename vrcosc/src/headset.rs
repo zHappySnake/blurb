@@ -24,6 +24,40 @@ pub struct Headset {
     pub charging: Option<bool>,
 }
 
+/// What `{{HMDCharging}}` says. Each can be any text, also none.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ChargingText {
+    pub charging: String,
+    pub not_charging: String,
+}
+
+impl Default for ChargingText {
+    fn default() -> Self {
+        Self { charging: "Yes".into(), not_charging: "No".into() }
+    }
+}
+
+impl ChargingText {
+    pub fn get(self, charging: bool) -> String {
+        if charging { self.charging } else { self.not_charging }
+    }
+}
+
+static CHARGING_TEXT: Mutex<Option<ChargingText>> = Mutex::new(None);
+
+/// Called by the UI whenever settings may have changed.
+pub fn configure(text: &ChargingText) {
+    let mut current = CHARGING_TEXT.lock().unwrap();
+    if current.as_ref() != Some(text) {
+        *current = Some(text.clone());
+    }
+}
+
+pub fn charging_text() -> ChargingText {
+    CHARGING_TEXT.lock().unwrap().clone().unwrap_or_default()
+}
+
 #[derive(Clone, Copy)]
 enum Slot {
     SteamVr,
@@ -41,6 +75,12 @@ pub fn headset() -> Option<Headset> {
 
 fn set(slot: Slot, headset: Option<Headset>) {
     STATE.lock().unwrap()[slot as usize] = headset;
+}
+
+/// Hold `api::TEST_LOCK` while it's set.
+#[cfg(test)]
+pub fn set_test_charging(charging: Option<bool>) {
+    set(Slot::SteamVr, charging.map(|c| Headset { runtime: "Test", battery: None, charging: Some(c) }));
 }
 
 pub fn spawn() {
