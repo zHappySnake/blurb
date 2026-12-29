@@ -232,6 +232,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "blurb"
+version = "0.4.1"
+dependencies = [
+ "btleplug",
+ "chrono",
+ "chrono-tz",
+ "dirs",
+ "eframe",
+ "emojis",
+ "epaint",
+ "flatbuffers",
+ "flate2",
+ "futures-util",
+ "libloading",
+ "mlua",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sysinfo",
+ "tar",
+ "tokio",
+ "tungstenite",
+ "ureq",
+ "winreg",
+ "zip",
+]
+
+[[package]]
 name = "bstr"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3571,33 +3599,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
-name = "vrcosc"
-version = "0.4.1"
-dependencies = [
- "btleplug",
- "chrono",
- "chrono-tz",
- "dirs",
- "eframe",
- "emojis",
- "epaint",
- "flatbuffers",
- "flate2",
- "futures-util",
- "libloading",
- "mlua",
- "serde",
- "serde_json",
- "sha2",
- "sysinfo",
- "tar",
- "tokio",
- "tungstenite",
- "ureq",
- "zip",
-]
-
-[[package]]
 name = "walkdir"
 version = "2.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4252,6 +4253,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "winreg"
+version = "0.56.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
+dependencies = [
+ "cfg-if",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

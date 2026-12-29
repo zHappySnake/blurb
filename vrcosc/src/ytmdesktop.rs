@@ -19,6 +19,7 @@ use tungstenite::{Message, WebSocket};
 
 /// The server listens on IPv4 only.
 const SERVER: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 9863);
+/// From the app's old name. With another one, people would have to connect again.
 const APP_ID: &str = "vrcosc";
 const NAMESPACE: &str = "/api/v1/realtime";
 
@@ -93,7 +94,7 @@ fn wanted() -> bool {
 }
 
 fn token_path() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("vrcosc").join("ytmdesktop-token"))
+    crate::name::config_dir().map(|d| d.join("ytmdesktop-token"))
 }
 
 pub fn spawn() {
@@ -215,7 +216,7 @@ fn ask_for_access(server: SocketAddr, on_code: impl Fn(String)) -> Result<String
     struct Token {
         token: String,
     }
-    let request = json!({ "appId": APP_ID, "appName": "vrcosc", "appVersion": env!("CARGO_PKG_VERSION") });
+    let request = json!({ "appId": APP_ID, "appName": crate::name::NAME, "appVersion": env!("CARGO_PKG_VERSION") });
     let url = format!("http://{server}/api/v1/auth/requestcode");
     let Code { code } = answer(agent(TIMEOUT).post(url).send_json(request)).map_err(explain)?;
     on_code(code.clone());

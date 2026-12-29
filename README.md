@@ -1,10 +1,10 @@
-# vrcosc
+# Blurb
 
 Show your own messages, the song you're listening to, the time and more in your VRChat chatbox. Write a few messages, click **Start sending**, and they take turns above your head.
 
 **[Download for Windows, Linux and macOS](https://github.com/zHappySnake/vrcosctextthingymabob/releases/latest)**
 
-![vrcosc playing three messages in turn: a greeting, the current song with a progress bar, and the time with CPU and GPU usage](docs/images/demo.gif)
+![Blurb playing three messages in turn: a greeting, the current song with a progress bar, and the time with CPU and GPU usage](docs/images/demo.gif)
 
 ## What it can show
 
@@ -33,7 +33,7 @@ Get the file for your system from the [latest release](https://github.com/zHappy
 |---|---|---|
 | Windows | `windows-x86_64` for most PCs, `windows-arm64` for ARM, `windows-x86` for 32-bit | Unzip it and run `install.exe` |
 | Linux | `linux-x86_64` or `linux-arm64` | Extract it and run `./install.sh` |
-| macOS 11 or newer | `macos-universal.dmg` | Open it and drag VRCOSC onto Applications |
+| macOS 11 or newer | `macos-universal.dmg` | Open it and drag Blurb onto Applications |
 
 **Windows or macOS shows a warning the first time.** The app isn't signed with a paid certificate. On Windows, click **More info**, then **Run anyway**. On macOS, allow it under **System Settings → Privacy & Security**.
 
@@ -44,7 +44,7 @@ When a new version is out, an **Update** button appears in the app. One click in
 ## Get started
 
 1. In VRChat, open the Action Menu and turn on **Options → OSC → Enabled**.
-2. Open vrcosc. A short tour helps you write your first message.
+2. Open Blurb. A short tour helps you write your first message.
 3. Click **Start sending**. To try your messages without anyone seeing them, click **Preview** instead.
 
 The [full guide](vrcosc/README.md) covers everything else, including keyboard shortcuts and all the live info you can add.
@@ -53,15 +53,15 @@ The [full guide](vrcosc/README.md) covers everything else, including keyboard sh
 
 This works with the Spotify **web player** in Chrome or another Chromium browser, not with the Spotify desktop app.
 
-1. Download `vrcosc-spotify-extension` from the [latest release](https://github.com/zHappySnake/vrcosctextthingymabob/releases/latest) and unzip it.
+1. Download `blurb-spotify-extension` from the [latest release](https://github.com/zHappySnake/vrcosctextthingymabob/releases/latest) and unzip it.
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the unzipped folder.
-3. With vrcosc running, open or reload [open.spotify.com](https://open.spotify.com) and play something.
+3. With Blurb running, open or reload [open.spotify.com](https://open.spotify.com) and play something.
 
 ## Common questions
 
 **Nothing shows up in VRChat.** Turn OSC off and on again in the Action Menu, and close any other chatbox app. While sending, **Not showing up?** in the app lists more to check.
 
-**Does it work with VRChat on a standalone Quest?** Run vrcosc on a computer on the same network, and enter the Quest's IP address under **Settings → VRChat**.
+**Does it work with VRChat on a standalone Quest?** Run Blurb on a computer on the same network, and enter the Quest's IP address under **Settings → VRChat**.
 
 **Some emoji show as boxes.** VRChat's chatbox font doesn't have every emoji.
 
@@ -77,4 +77,4 @@ To add your own live info, see [Making extensions](docs/extensions.md). To build
 
 ## License
 
-vrcosc is free software under the [GNU General Public License, version 3](LICENSE). The bundled Noto Sans fonts are under the [SIL Open Font License](vrcosc/fonts/OFL.txt).
+Blurb is free software under the [GNU General Public License, version 3](LICENSE). The bundled Noto Sans fonts are under the [SIL Open Font License](vrcosc/fonts/OFL.txt).

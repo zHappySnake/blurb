@@ -1,5 +1,5 @@
 [package]
-name = "vrcosc"
+name = "blurb"
 version = "0.4.1"
 edition = "2024"
 license = "GPL-3.0-only"
@@ -28,6 +28,7 @@ flate2 = "1.1.11"
 tar = { version = "0.4.47", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
+winreg = "0.56"
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]

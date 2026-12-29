@@ -171,7 +171,7 @@ fn hint(ui: &mut egui::Ui, piece: &Piece) {
         }
         Piece::Info(info) => {
             ui.label(match template::find(&info.name) {
-                None => "vrcosc doesn't know this one".into(),
+                None => "Blurb doesn't know this one".into(),
                 Some(v) if !extensions::on(v.source) => format!("{} is turned off", v.source.label()),
                 Some(v) => {
                     let now = template::value(&info.expr()).unwrap_or_else(|| "nothing right now".into());

@@ -89,39 +89,51 @@ jobs:
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: |
-          dir="vrcosc-v$VERSION-$NAME"
-          mkdir -p dist "$dir"
-          cp "target/$TARGET/release/vrcosc" packaging/linux/install.sh packaging/linux/uninstall.sh vrcosc/README.md LICENSE "$dir/"
+          dir="blurb-v$VERSION-$NAME"
+          old="vrcosc-v$VERSION-$NAME"
+          mkdir -p dist "$dir" "$old"
+          cp "target/$TARGET/release/blurb" packaging/linux/install.sh packaging/linux/uninstall.sh vrcosc/README.md LICENSE "$dir/"
           tar -czf "dist/$dir.tar.gz" "$dir"
+          # Up to v0.4.1 the app was called vrcosc, and its updater only finds files with that name.
+          cp "target/$TARGET/release/blurb" "$old/vrcosc"
+          cp LICENSE "$old/"
+          tar -czf "dist/$old.tar.gz" "$old"
       # The windows job makes the installer and the zip.
       - name: Package (Windows)
         if: runner.os == 'Windows'
         run: |
           mkdir -p "dist/$NAME"
-          cp "target/$TARGET/release/vrcosc.exe" "dist/$NAME/"
+          cp "target/$TARGET/release/blurb.exe" "dist/$NAME/"
       - name: Package (macOS)
         if: runner.os == 'macOS'
         run: |
-          app=dmg/VRCOSC.app
-          mkdir -p dist "$app/Contents/MacOS" "$app/Contents/Resources"
-          cp LICENSE "$app/Contents/Resources/"
-          lipo -create -output "$app/Contents/MacOS/vrcosc" \
-            "target/$TARGET/release/vrcosc" "target/$EXTRA_TARGET/release/vrcosc"
-          sed "s/@VERSION@/$VERSION/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
-          plutil -lint "$app/Contents/Info.plist"
-          # Ad-hoc signature: Apple Silicon refuses to run unsigned code.
-          codesign --force --sign - "$app"
-          codesign --verify --strict "$app"
-          # To install, drag the app onto this link.
-          ln -s /Applications dmg/Applications
-          dmg="dist/vrcosc-v$VERSION-$NAME.dmg"
-          # hdiutil sometimes fails with "Resource busy" on GitHub's runners.
-          for try in 1 2 3 4 5; do
-            hdiutil create -volname VRCOSC -srcfolder dmg -fs HFS+ -format UDZO -ov "$dmg" && break
-            [ "$try" != 5 ] || exit 1
-            sleep 5
-          done
-          hdiutil verify "$dmg"
+          mkdir dist
+          package() { # app name, program name
+            root="dmg-$2"
+            app="$root/$1.app"
+            mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+            cp LICENSE "$app/Contents/Resources/"
+            lipo -create -output "$app/Contents/MacOS/$2" \
+              "target/$TARGET/release/blurb" "target/$EXTRA_TARGET/release/blurb"
+            sed "s/@VERSION@/$VERSION/g; s/@PROGRAM@/$2/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+            plutil -lint "$app/Contents/Info.plist"
+            # Ad-hoc signature: Apple Silicon refuses to run unsigned code.
+            codesign --force --sign - "$app"
+            codesign --verify --strict "$app"
+            # To install, drag the app onto this link.
+            ln -s /Applications "$root/Applications"
+            dmg="dist/$2-v$VERSION-$NAME.dmg"
+            # hdiutil sometimes fails with "Resource busy" on GitHub's runners.
+            for try in 1 2 3 4 5; do
+              hdiutil create -volname "$1" -srcfolder "$root" -fs HFS+ -format UDZO -ov "$dmg" && break
+              [ "$try" != 5 ] || exit 1
+              sleep 5
+            done
+            hdiutil verify "$dmg"
+          }
+          package Blurb blurb
+          # For the updater of versions up to v0.4.1, when the app was called vrcosc.
+          package VRCOSC vrcosc
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -153,12 +165,17 @@ jobs:
         run: |
           mkdir dist
           for name in windows-x86_64 windows-x86 windows-arm64; do
-            dir="vrcosc-v$VERSION-$name"
-            mkdir "$dir"
-            cp "programs/$name/vrcosc.exe" vrcosc/README.md LICENSE "$dir/"
-            makensis -V2 -WX "-DVERSION=$VERSION" "-DPROGRAM=$PWD/$dir/vrcosc.exe" "-DOUTPUT=$PWD/$dir/install.exe" \
+            dir="blurb-v$VERSION-$name"
+            old="vrcosc-v$VERSION-$name"
+            mkdir "$dir" "$old"
+            cp "programs/$name/blurb.exe" vrcosc/README.md LICENSE "$dir/"
+            makensis -V2 -WX "-DVERSION=$VERSION" "-DPROGRAM=$PWD/$dir/blurb.exe" "-DOUTPUT=$PWD/$dir/install.exe" \
               packaging/windows/install.nsi
             zip -r "dist/$dir.zip" "$dir"
+            # For the updater of versions up to v0.4.1, when the app was called vrcosc.
+            cp "programs/$name/blurb.exe" "$old/vrcosc.exe"
+            cp LICENSE "$old/"
+            zip -r "dist/$old.zip" "$old"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -186,7 +203,7 @@ jobs:
         run: |
           mkdir dist
           cp LICENSE spotify-extension/
-          zip -r "dist/vrcosc-spotify-extension-v$VERSION.zip" spotify-extension -x 'spotify-extension/tests/*'
+          zip -r "dist/blurb-spotify-extension-v$VERSION.zip" spotify-extension -x 'spotify-extension/tests/*'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-spotify-extension

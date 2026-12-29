@@ -174,7 +174,7 @@ fn run() {
 fn fetch_latest() -> Result<Release, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))
-        .user_agent("vrcosc")
+        .user_agent("blurb")
         .build()
         .into();
     let json = agent

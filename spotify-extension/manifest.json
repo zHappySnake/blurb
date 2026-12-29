@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "VRCOSC Spotify Bridge",
+  "name": "Blurb Spotify Bridge",
   "version": "0.4.1",
-  "description": "Sends the song playing in the Spotify Web Player to the VRCOSC chatbox app on this computer.",
+  "description": "Sends the song playing in the Spotify Web Player to the Blurb chatbox app on this computer.",
   "permissions": [
     "storage"
   ],
@@ -34,7 +34,7 @@
     }
   ],
   "action": {
-    "default_title": "VRCOSC Spotify Bridge",
+    "default_title": "Blurb Spotify Bridge",
     "default_popup": "popup.html"
   },
   "minimum_chrome_version": "111"

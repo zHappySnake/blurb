@@ -1,5 +1,5 @@
 //! What can provide live info: the built-in sources, which can be turned off, and custom extensions, which are folders
-//! with an `extension.json` and a `main.lua` in `vrcosc/extensions` in the config folder.
+//! with an `extension.json` and a `main.lua` in `extensions` in the settings folder.
 //!
 //! Custom extensions are off until turned on. Each one that's on runs on its own thread, so a slow or broken one can't
 //! hold up the app; `template::lookup` only reads the latest values. See [`crate::script`] for what they can do.
@@ -183,7 +183,7 @@ pub fn report(id: &str) -> Option<Report> {
 }
 
 pub fn folder() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("vrcosc").join("extensions"))
+    crate::name::config_dir().map(|d| d.join("extensions"))
 }
 
 /// Read the extensions folder again and restart the ones that are on.
@@ -401,7 +401,7 @@ pub mod tests {
 
     impl Temp {
         fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("vrcosc-test-{name}-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("blurb-test-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             Self(dir)

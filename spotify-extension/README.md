@@ -1,13 +1,13 @@
-# VRCOSC Spotify Bridge (Chrome extension)
+# Blurb Spotify Bridge (Chrome extension)
 
 Reads the song playing in the Spotify Web Player (open.spotify.com) and sends it to the
-[vrcosc app](../vrcosc/README.md), which fills in `{{CurrentSong}}`, `{{SongBar}}` and the other song variables.
+[Blurb app](../vrcosc/README.md), which fills in `{{CurrentSong}}`, `{{SongBar}}` and the other song variables.
 
 ## Install
 
 1. Open `chrome://extensions` and turn on **Developer mode**.
 2. Click **Load unpacked** and pick this `spotify-extension` folder.
-3. Start the vrcosc app, then open (or reload) open.spotify.com and play something.
+3. Start the Blurb app, then open (or reload) open.spotify.com and play something.
 4. Click the extension's icon to check it: both dots should be green and the song should show.
 
 After editing the extension, click the reload icon on its card in `chrome://extensions`, then reload the Spotify tab.

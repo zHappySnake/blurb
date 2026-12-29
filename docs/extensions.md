@@ -1,10 +1,10 @@
 # Making extensions
 
-A custom extension adds its own `{{Variables}}` to vrcosc. It's a folder with two files: `extension.json` says what it is, and `main.lua` gets the values. It's written in [Lua](https://www.lua.org/manual/5.4/) and needs nothing else installed.
+A custom extension adds its own `{{Variables}}` to Blurb. It's a folder with two files: `extension.json` says what it is, and `main.lua` gets the values. It's written in [Lua](https://www.lua.org/manual/5.4/) and needs nothing else installed.
 
 ## Start
 
-1. In vrcosc, click **Extensions → Make one**. This adds a small working extension and opens its folder.
+1. In Blurb, click **Extensions → Make one**. This adds a small working extension and opens its folder.
 2. Change the two files.
 3. Click **Reload**, and switch your extension on.
 
@@ -12,9 +12,9 @@ If something is wrong, **Extensions** says what and in which line. To share an e
 
 | System | Folder |
 |---|---|
-| Windows | `%APPDATA%\vrcosc\extensions` |
-| Linux | `~/.config/vrcosc/extensions` |
-| macOS | `~/Library/Application Support/vrcosc/extensions` |
+| Windows | `%APPDATA%\blurb\extensions` |
+| Linux | `~/.config/blurb/extensions` |
+| macOS | `~/Library/Application Support/blurb/extensions` |
 
 There are two [examples](../examples/extensions): [dice](../examples/extensions/dice) and [github-stars](../examples/extensions/github-stars), which uses the web.
 
@@ -50,7 +50,7 @@ Only `name` and `variables` are required.
 
 ## main.lua
 
-vrcosc calls `update()` every few seconds. Return a value for each variable:
+Blurb calls `update()` every few seconds. Return a value for each variable:
 
 ```lua
 function update()
@@ -84,4 +84,4 @@ Lua's own `string`, `table`, `math` and `utf8` are there, and `os.time`, `os.dat
 
 An extension can't open files, start programs or see your messages, and can only reach the websites in `hosts`. It gets about a second of computing, 10 web requests and 32 MB of memory for each update. A web request may take 10 seconds and return 1 MB.
 
-What's typed into settings, including secret ones, is saved as plain text in vrcosc's `project.json`. An extension can send its own settings to the websites it lists, so only enter a password or key if you trust it.
+What's typed into settings, including secret ones, is saved as plain text in Blurb's `project.json`. An extension can send its own settings to the websites it lists, so only enter a password or key if you trust it.

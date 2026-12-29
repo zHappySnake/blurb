@@ -4,24 +4,33 @@ set -eu
 
 bin="$HOME/.local/bin"
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-config="${XDG_CONFIG_HOME:-$HOME/.config}/vrcosc"
 
 if [ "$(id -u)" = 0 ]; then
-    echo "Run this without sudo, as the user who installed vrcosc." >&2
+    echo "Run this without sudo, as the user who installed Blurb." >&2
     exit 1
 fi
-if [ ! -e "$bin/vrcosc" ] && [ ! -e "$apps/vrcosc.desktop" ]; then
-    echo "vrcosc isn't installed for this user."
+
+found=
+# The app used to be called vrcosc, and installs from then keep that file name.
+for name in blurb vrcosc; do
+    if [ -e "$bin/$name" ] || [ -e "$apps/$name.desktop" ]; then
+        found=1
+    fi
+    # The .new files are only there if an install or update was cut off.
+    rm -f "$bin/$name" "$bin/$name.new" "$bin/.$name.new" "$apps/$name.desktop" "$apps/$name.desktop.new"
+done
+if [ -z "$found" ]; then
+    echo "Blurb isn't installed for this user."
     exit 0
 fi
-
-# The .new files are only there if an install or update was cut off.
-rm -f "$bin/vrcosc" "$bin/vrcosc.new" "$bin/.vrcosc.new" "$apps/vrcosc.desktop"
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$apps" >/dev/null 2>&1 || true
 fi
 
 echo "Uninstalled."
-if [ -d "$config" ]; then
-    echo "Your messages and settings are still in $config. Delete that folder if you don't need them."
-fi
+for name in blurb vrcosc; do
+    config="${XDG_CONFIG_HOME:-$HOME/.config}/$name"
+    if [ -d "$config" ]; then
+        echo "Your messages and settings are still in $config. Delete that folder if you don't need them."
+    fi
+done

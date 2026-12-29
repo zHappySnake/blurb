@@ -1,4 +1,4 @@
-# vrcosc: VRChat chatbox timeline
+# Blurb: VRChat chatbox timeline
 
 A small native app (Rust + egui) that drives the VRChat chatbox over OSC from a looping timeline.
 
@@ -27,7 +27,7 @@ Writing a message:
 - The welcome tour asks what you want to show, and the app leaves out the rest. Change it any time under [**Extensions**](#extensions).
 - A message is made of lines, and each line of pieces. Click a line and type to add text. **Enter** or **Add line** starts a new line.
 - **+** at the end of a line adds live info or emoji. **Live info…** has the time, your song, the weather and more, with their current values.
-- Drag live info to move it, also to another line. Click it to change what it shows, or its time zone or city, or to remove it. **Backspace** right after it removes it too. One with a `?` is one vrcosc doesn't know.
+- Drag live info to move it, also to another line. Click it to change what it shows, or its time zone or city, or to remove it. **Backspace** right after it removes it too. One with a `?` is one Blurb doesn't know.
 - **Hide…** at the end of a line chooses when to leave that line out. See [Optional text](#optional-text).
 - If something has no data, such as a song while nothing plays, the app says so and offers to hide that line while it's empty.
 - An empty message is a pause.
@@ -54,7 +54,7 @@ For messages that overlap, pauses and exact times, choose **Timeline** under **S
 - **Ctrl+scroll** zooms, **scroll** pans while zoomed in (**Shift+scroll** when there are more layers than fit), and **Show everything** zooms back out. Hold **Shift** while dragging to turn off 0.25 s snapping.
 - **Options**, or **right-click** a message, has exact times, duplicate, delete, and hiding text that has no data.
 
-The project autosaves to `~/.config/vrcosc/project.json`.
+The project autosaves to `~/.config/blurb/project.json`.
 
 ## Extensions
 
@@ -67,6 +67,8 @@ Everything live comes from an extension: **Time**, **Weather**, **Music**, **Hea
 - To write your own, see [Making extensions](https://github.com/zHappySnake/vrcosctextthingymabob/blob/master/docs/extensions.md).
 
 ## Updates
+
+Blurb used to be called vrcosc. If you had it then, the app updates as usual, and your settings stay in the `vrcosc` folder instead of `blurb`.
 
 The app asks GitHub for the newest release when it starts and then once a day. If there is a newer version, an **Update** button appears below **Extensions**. One click downloads it, puts it in place of the version you have, and restarts the app.
 
@@ -178,7 +180,7 @@ Song variables also work with [YTMDesktop](https://ytmdesktop.app), the YouTube 
 2. Turn on **Music** under **Extensions**. Under **Settings → Music**, click **Connect YTMDesktop**.
 3. YTMDesktop asks whether to allow it. Check that both show the same code, and allow it within 30 seconds.
 
-You only do this once; after that it connects by itself. The access token is stored in `~/.config/vrcosc/ytmdesktop-token`. **Disconnect YTMDesktop** deletes it; to revoke it as well, remove vrcosc from **Authorized companions** in YTMDesktop.
+You only do this once; after that it connects by itself. The access token is stored in `~/.config/blurb/ytmdesktop-token`. **Disconnect YTMDesktop** deletes it; to revoke it as well, remove Blurb from **Authorized companions** in YTMDesktop.
 
 **Settings → Music** also sets where the song comes from: only Spotify, only YTMDesktop, or whichever is playing. With the last one, Spotify is shown if both are.
 
@@ -216,6 +218,7 @@ A song the extension stops updating is dropped after 90 seconds. **Extensions �
 | `src/headset.rs` | Headset battery and charging from SteamVR, WiVRn or Monado |
 | `src/ytmdesktop.rs` | YTMDesktop companion server client |
 | `src/music.rs` | Picks the current song from Spotify and YTMDesktop |
+| `src/name.rs` | The app's name, and showing it in installs from before the rename |
 | `src/update.rs` | Checks GitHub for a newer version |
 | `src/whats_new.rs` | What changed in each version, shown after an update |
 | `src/install.rs` | Downloads a release and replaces the app with it |

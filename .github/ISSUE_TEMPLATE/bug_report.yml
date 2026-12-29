@@ -26,7 +26,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: vrcosc version
+      label: Blurb version
       description: Shown under **Settings → Updates**.
       placeholder: 0.4.1
     validations:

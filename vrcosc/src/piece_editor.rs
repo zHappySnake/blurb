@@ -266,7 +266,7 @@ fn condition_fields(ui: &mut egui::Ui, label: &str, condition: &mut Condition, l
 fn outcome(ui: &mut egui::Ui, condition: &Condition, also_empty: bool) {
     let source = template::find(condition.expr.split('|').next().unwrap_or_default().trim()).map(|v| v.source);
     let (text, color) = match (source, condition.now()) {
-        (None, _) => ("vrcosc doesn't know this one, so it can't check it.".into(), theme::WARN),
+        (None, _) => ("Blurb doesn't know this one, so it can't check it.".into(), theme::WARN),
         (Some(s), _) if !extensions::on(s) => (format!("{} is turned off, so there's nothing to check.", s.label()), theme::WARN),
         (_, now) => {
             let now = now.map_or("It has nothing to show right now".into(), |now| format!("Right now it's {now}"));
@@ -304,7 +304,7 @@ impl InfoEditor {
             Some(v) => self.fields(ui, v, settings),
             None => {
                 let text = format!(
-                    "vrcosc doesn't know \u{201c}{}\u{201d}, so it's sent just like that. It may belong to a custom extension that's missing.",
+                    "Blurb doesn't know \u{201c}{}\u{201d}, so it's sent just like that. It may belong to a custom extension that's missing.",
                     self.now.name
                 );
                 theme::paragraph(ui, RichText::new(text).color(theme::WARN));

@@ -16,9 +16,9 @@ async function checkApp() {
   try {
     const res = await fetch(`${API}/status`, { cache: "no-store" });
     const info = await res.json();
-    setStatus($("appDot"), $("appText"), "ok", `VRCOSC app connected (v${info.version})`);
+    setStatus($("appDot"), $("appText"), "ok", `Blurb app connected (v${info.version})`);
   } catch {
-    setStatus($("appDot"), $("appText"), "bad", "VRCOSC app not reachable on port 9123. Is it running?");
+    setStatus($("appDot"), $("appText"), "bad", "Blurb app not reachable on port 9123. Is it running?");
   }
 }
 

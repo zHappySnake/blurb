@@ -55,7 +55,7 @@ pub struct App {
 }
 
 fn save_path() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("vrcosc").join("project.json"))
+    crate::name::config_dir().map(|d| d.join("project.json"))
 }
 
 pub fn load() -> SaveFile {
@@ -677,6 +677,11 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.autosave(true);
         heart::shutdown();
+        // After an update, the new version does this when it quits.
+        #[cfg(target_os = "macos")]
+        if update::install_status() != update::Install::Done {
+            crate::install::rename_app();
+        }
         // Clear the bubble on exit.
         let s = self.shared.lock().unwrap();
         if s.playback.sending() {

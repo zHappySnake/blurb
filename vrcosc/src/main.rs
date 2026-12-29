@@ -16,6 +16,7 @@ mod install;
 mod messages;
 mod model;
 mod music;
+mod name;
 mod osc;
 mod palette;
 mod piece_editor;
@@ -37,6 +38,15 @@ use eframe::egui;
 use std::sync::{Arc, Mutex};
 
 fn main() -> eframe::Result {
+    #[cfg(windows)]
+    if std::env::args().any(|a| a == "--uninstall") {
+        if let Err(e) = name::uninstall(std::env::args().any(|a| a == "/S")) {
+            eprintln!("can't start the uninstaller: {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    name::update_install();
     extensions::reload();
     let saved = app::load();
     extensions::configure(&saved.settings);
@@ -61,13 +71,13 @@ fn main() -> eframe::Result {
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("vrcosc")
-            .with_app_id("vrcosc")
+            .with_title(name::NAME)
+            .with_app_id(name::app_id())
             .with_inner_size([900.0, 600.0])
             .with_min_inner_size([640.0, 500.0]),
         ..Default::default()
     };
-    let result = eframe::run_native("vrcosc", options, Box::new(|cc| {
+    let result = eframe::run_native(name::NAME, options, Box::new(|cc| {
         theme::install(&cc.egui_ctx);
         Ok(Box::new(app::App::new(shared)))
     }));

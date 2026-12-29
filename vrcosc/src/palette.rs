@@ -276,7 +276,7 @@ fn music_setup(ui: &mut egui::Ui, settings: &mut Settings, palette: &mut Palette
             (Some(song), _) => playing(&song),
             (None, Some(Err(e))) => (format!("Can't listen for the Chrome extension: {e}"), theme::WARN),
             (None, _) => (
-                "Nothing playing. Add the vrcosc extension to Chrome, then play something on open.spotify.com. The Spotify desktop \
+                "Nothing playing. Add the Blurb extension to Chrome, then play something on open.spotify.com. The Spotify desktop \
                  app doesn't work."
                     .into(),
                 theme::MUTED,

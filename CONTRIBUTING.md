@@ -1,4 +1,4 @@
-# Working on vrcosc
+# Working on Blurb
 
 | Folder | What it is |
 |---|---|
@@ -7,7 +7,7 @@
 
 ```
 Spotify Web Player ──(content script)──► extension service worker
-        ──HTTP POST 127.0.0.1:9123──► vrcosc app ──OSC──► VRChat
+        ──HTTP POST 127.0.0.1:9123──► Blurb app ──OSC──► VRChat
 ```
 
 The app is the server because a browser extension can't open a listening port.
@@ -41,4 +41,6 @@ GitHub Actions runs both on every push.
 1. Set the same version in `vrcosc/Cargo.toml` and `spotify-extension/manifest.json`, add what's new for users to the top of `NOTES` in `vrcosc/src/whats_new.rs` (a test checks this), run `cargo check` to update `Cargo.lock`, and commit.
 2. Tag it and push the tag: `git tag v0.1.0 && git push origin v0.1.0`
 
-GitHub Actions then tests and builds every platform and publishes the release. To try the builds without publishing, run the **Release** workflow by hand.
+GitHub Actions then tests and builds every platform and publishes the release. Each release also has `vrcosc-…` files. The app had that name up to v0.4.1, and the updater in those versions only finds files called that.
+
+To try the builds without publishing, run the **Release** workflow by hand.

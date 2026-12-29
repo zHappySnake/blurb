@@ -3,11 +3,12 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key>
-    <string>vrcosc</string>
+    <string>@PROGRAM@</string>
+    <!-- From the app's old name, vrcosc. To macOS, another one would be another app. -->
     <key>CFBundleIdentifier</key>
     <string>io.github.zhappysnake.vrcosc</string>
     <key>CFBundleName</key>
-    <string>VRCOSC</string>
+    <string>Blurb</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
