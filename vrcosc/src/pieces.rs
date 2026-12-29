@@ -107,21 +107,6 @@ impl Line {
         }
     }
 
-    /// Add live info at the end, with a space before it unless there's something it belongs right after.
-    pub fn add_info(&mut self, info: Piece) {
-        self.tidy();
-        let space = match self.pieces.last() {
-            Some(Piece::Text(t)) => !t.ends_with(|c: char| c.is_whitespace() || "([/\"'#$€£+-~".contains(c)),
-            Some(_) => true,
-            None => false,
-        };
-        if space {
-            self.pieces.push(Piece::Text(" ".into()));
-        }
-        self.pieces.push(info);
-        self.tidy();
-    }
-
     /// As it's saved.
     pub fn text(&self) -> String {
         match &self.hide {
@@ -166,10 +151,6 @@ fn next_variable(text: &str) -> Option<(&str, &str, &str)> {
         from = open + 1;
     }
     None
-}
-
-pub fn has_variable(text: &str) -> bool {
-    next_variable(text).is_some()
 }
 
 /// Add text without anything special in it.
@@ -285,19 +266,5 @@ mod tests {
         assert_eq!(counts("a [[hide if CPU is empty: b]]"), [2]);
         // Over several lines.
         assert_eq!(counts("[[x\n{{Song}}]]"), [1]);
-    }
-
-    #[test]
-    fn adds_live_info_with_a_space() {
-        let add = |text: &str| {
-            let mut line = parse(text).remove(0);
-            line.add_info(Piece::Info(Info::new("CPU", None)));
-            line.text()
-        };
-        assert_eq!(add(""), "{{CPU}}");
-        assert_eq!(add("CPU"), "CPU {{CPU}}");
-        assert_eq!(add("CPU "), "CPU {{CPU}}");
-        assert_eq!(add("("), "({{CPU}}");
-        assert_eq!(add("{{GPU}}"), "{{GPU}} {{CPU}}");
     }
 }

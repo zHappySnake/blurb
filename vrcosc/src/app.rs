@@ -1,55 +1,91 @@
-//! Main window: puts the preview, messages, editor and settings together, plus shortcuts, undo and autosave.
+//! Main window: puts its parts together, and handles keys, undo and saving.
 
-use crate::dialog::{self, Dialog, Page};
-use crate::editor::{self, Editor};
-use crate::messages::{self, Messages};
-use crate::model::{Clip, MIN_LENGTH, Project, SaveFile, Shared};
-use crate::palette::{self, Palette};
+use crate::bubble::{self, Bubble};
+use crate::insert;
+use crate::model::{Clip, MAX_SECONDS, MIN_LENGTH, NEW_SECONDS, Project, SaveFile, Shared};
+use crate::popup::{Kind, PlaceEdit, Popup};
+use crate::strip::{self, Strip, card_id};
 use crate::template::Source;
-use crate::timeline::{NEW_CLIP_LEN, Timeline};
-use crate::tour::{self, Places, Progress, Tour};
-use crate::{extension_menu, extensions, headset, heart, music, piece_editor, stage, template, theme, update, weather, whats_new};
-use eframe::egui::{self, Align2, Area, Frame, Margin, Order, Popup, util::undoer::Undoer};
+use crate::theme::{self, CONTROL};
+use crate::timeline::{self, Timeline};
+use crate::widgets::{self, Button, Icon, Number};
+use crate::{extensions, headset, heart, music, name, update, weather, whats_new};
+use eframe::egui::{
+    self, Align, CentralPanel, Context, FontId, Frame, Id, Key, Layout, Margin, Modifiers, Panel, Pos2, Sense, Ui, Vec2,
+    ViewportCommand, util::undoer::Undoer,
+};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const KEYS: [(&str, &str); 6] = [
-    ("Space", "Start sending, or stop"),
-    ("Home", "Back to the start"),
-    ("Delete", "Delete the message"),
-    ("Ctrl+D", "Duplicate it"),
-    ("Ctrl+Z", "Undo"),
-    ("Ctrl+Shift+Z", "Redo"),
-];
+/// How long it says what just happened.
+const SAID: Duration = Duration::from_secs(8);
+const STATUS: Duration = Duration::from_secs(6);
+/// What older versions keep as the version of their welcome tour. They'd show it again for less.
+const TOUR: u32 = 2;
 
-/// How long the note after deleting a message stays.
-const DELETED_NOTE: Duration = Duration::from_secs(8);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Page {
+    Live,
+    VrChat,
+    Updates,
+    Help,
+}
+
+impl Page {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Live => "Live info",
+            Self::VrChat => "VRChat",
+            Self::Updates => "Updates",
+            Self::Help => "Help",
+        }
+    }
+}
 
 pub struct App {
     shared: Arc<Mutex<Shared>>,
-    /// Also keeps which message is selected when the list is showing.
-    timeline: Timeline,
-    messages: Messages,
-    /// When a message was deleted, and the project right after. The note goes away once anything else changes.
-    deleted: Option<(Instant, Project)>,
-    /// Asking before a project that needs the timeline is turned into a list.
-    ask_line_up: bool,
     save_path: Option<PathBuf>,
     last_saved: String,
     last_save_check: Instant,
-    editor: Editor,
-    palette: Palette,
-    extension_menu: extension_menu::Menu,
-    dialog: Option<Dialog>,
-    /// What the dialog about a piece of a message is editing.
-    piece: Option<piece_editor::Editor>,
-    history: Undoer<Project>,
-    tour: Tour,
-    /// What the dialog about new versions lists.
-    news: &'static [whats_new::Notes],
-    /// It still has to be shown after an update.
-    news_due: bool,
+    pub history: Undoer<Project>,
+
+    /// The message that's being edited. There's always one, unless there are none.
+    pub selected: Option<u64>,
+    pub bubble: Bubble,
+    pub strip: Strip,
+    pub timeline: Timeline,
+    /// While playing, show what's playing instead of the selected message.
+    pub follow: bool,
+
+    /// The settings are open instead of the messages.
+    pub page_open: bool,
+    pub page: Page,
+    /// The live info source whose page is open.
+    pub source: Option<Source>,
+    pub focus_address: bool,
+    /// A test message was sent.
+    pub tested: bool,
+    /// Why a button for extensions didn't work.
+    pub problem: Option<String>,
+
+    pub popup: Option<Popup>,
+    pub insert: insert::State,
+    pub place: Option<PlaceEdit>,
+    /// The mouse button that's down closed a popup, and should do nothing else on the timeline.
+    pub pressed_away: bool,
+    pub insert_button: Option<Id>,
+    pub set_up_button: Option<Id>,
+    pub start_button: Option<Id>,
+
+    said: Option<(String, Instant)>,
+    pub status: Option<(&'static str, Instant)>,
+    /// What's new, for the Updates page, and whether that wasn't opened since the last update.
+    pub news: &'static [whats_new::Notes],
+    pub news_due: bool,
+    /// Whether a text field had the keyboard in the last frame.
+    typing: bool,
+    title: &'static str,
     /// Location text and when it last changed, so typing doesn't geocode every prefix.
     weather_edit: (String, Instant),
 }
@@ -69,32 +105,49 @@ pub fn load() -> SaveFile {
 
 impl App {
     pub fn new(shared: Arc<Mutex<Shared>>) -> Self {
-        let mut tour = Tour::default();
         let (last_saved, news) = {
-            let s = shared.lock().unwrap();
-            if s.settings.tour_seen < tour::VERSION {
-                tour.start();
+            let mut s = shared.lock().unwrap();
+            let last_saved = serialize(&s);
+            let news = whats_new::after_update(&s.settings);
+            let settings = &mut s.settings;
+            // Whoever used an older version has been told already.
+            settings.osc_shown.get_or_insert(settings.tour_seen > 0);
+            settings.tour_seen = settings.tour_seen.max(TOUR);
+            if news.is_empty() {
+                settings.version_seen = update::Version::current().to_string();
             }
-            (serialize(&s), whats_new::after_update(&s.settings))
+            (last_saved, news)
         };
         Self {
             shared,
-            timeline: Timeline::default(),
-            messages: Messages::default(),
-            deleted: None,
-            ask_line_up: false,
             save_path: save_path(),
             last_saved,
             last_save_check: Instant::now(),
-            editor: Editor::default(),
-            palette: Palette::default(),
-            extension_menu: extension_menu::Menu::default(),
-            dialog: None,
-            piece: None,
             history: Undoer::default(),
-            tour,
-            news,
+            selected: None,
+            bubble: Bubble::default(),
+            strip: Strip::default(),
+            timeline: Timeline::default(),
+            follow: false,
+            page_open: false,
+            page: Page::Live,
+            source: None,
+            focus_address: false,
+            tested: false,
+            problem: None,
+            popup: None,
+            insert: insert::State::default(),
+            place: None,
+            pressed_away: false,
+            insert_button: None,
+            set_up_button: None,
+            start_button: None,
+            said: None,
+            status: None,
+            news: if news.is_empty() { whats_new::latest() } else { news },
             news_due: !news.is_empty(),
+            typing: false,
+            title: name::NAME,
             weather_edit: (String::new(), Instant::now()),
         }
     }
@@ -119,327 +172,109 @@ impl App {
             }
         }
     }
+
+    /// Open a page of the settings.
+    pub fn go_to(&mut self, page: Page, source: Option<Source>) {
+        (self.page_open, self.page, self.source) = (true, page, source);
+        self.tested = false;
+        self.problem = None;
+    }
+
+    /// Say what just happened, next to the button to undo it.
+    pub fn say(&mut self, text: &str) {
+        self.said = Some((text.to_owned(), Instant::now()));
+    }
+
+    pub fn said(&self) -> &str {
+        self.said.as_ref().map_or("", |s| &s.0)
+    }
 }
 
+/// Playing.
 impl App {
-    fn open(&mut self, dialog: Dialog) {
-        match dialog {
-            Dialog::LiveInfo => self.palette.open(),
-            Dialog::Extensions(Some(source)) => self.extension_menu.selected = source,
-            _ => {}
-        }
-        self.ask_line_up = false;
-        self.dialog = Some(dialog);
+    pub fn play(&mut self, s: &mut Shared, send: bool) {
+        s.playback.seek(0.0);
+        s.playback.start(send, s.project.length);
+        self.follow = true;
+        self.popup = None;
     }
 
-    fn show_dialog(&mut self, ctx: &egui::Context, s: &mut Shared) {
-        let Some(dialog) = self.dialog else { return };
-        if dialog == Dialog::Piece {
-            let Some(mut piece) = self.piece.take() else {
-                self.dialog = None;
-                return;
-            };
-            let title = piece.title();
-            let (next, closed) = dialog::small(ctx, &title, |ui| piece.show(ui, &mut s.settings));
-            if closed {
-                piece.finish(&mut s.project);
-                self.dialog = next;
-                ctx.request_repaint();
+    pub fn stop(&mut self, s: &mut Shared) {
+        s.playback.set_playing(false, s.project.length);
+        self.follow = false;
+        self.rest_at_selected(s);
+    }
+
+    pub fn start_or_stop(&mut self, ctx: &Context, s: &mut Shared) {
+        if s.playback.sending() {
+            return self.stop(s);
+        }
+        if s.project.clips.iter().all(|c| c.text.trim().is_empty()) {
+            self.status = Some(("All messages are empty.", Instant::now()));
+            self.page_open = false;
+            self.popup = None;
+            if s.project.clips.is_empty() {
+                self.add(s);
             } else {
-                self.piece = Some(piece);
+                self.bubble.write();
             }
             return;
         }
-        let (next, closed) = match dialog {
-            Dialog::Piece => return,
-            Dialog::WhatsNew => dialog::small(ctx, "What's new", |ui| (whats_new::show(ui, self.news), Some(dialog))),
-            Dialog::Settings(page) => dialog::show(ctx, "Settings", |ui| self.settings(ui, s, page)),
-            Dialog::Extensions(_) => dialog::show(ctx, "Extensions", |ui| {
-                self.extension_menu.show(ui, &mut s.settings).or(Some(dialog))
-            }),
-            Dialog::LiveInfo => dialog::show(ctx, "Add live info", |ui| match self.palette.live(ui, &mut s.settings) {
-                Some(palette::Picked::Text(text)) => {
-                    if let Some(id) = self.timeline.selected {
-                        self.editor.insert(&mut s.project, id, &text);
-                    }
-                    None
-                }
-                Some(palette::Picked::Extensions) => Some(Dialog::Extensions(None)),
-                Some(palette::Picked::Settings(source)) => Some(Dialog::Settings(Page::Extension(source))),
-                None => Some(dialog),
-            }),
-        };
-        self.dialog = next.filter(|_| !closed);
-        if self.dialog != Some(dialog) {
-            // What's behind it may look different now.
-            ctx.request_repaint();
+        if s.settings.osc_shown != Some(true) {
+            return self.open(ctx, Kind::TurnOnOsc, self.start_button.unwrap_or(Id::unique("start")));
         }
+        self.play(s, true);
     }
 
-    /// Returns the page to show next, or `None` to close.
-    fn settings(&mut self, ui: &mut egui::Ui, s: &mut Shared, page: Page) -> Option<Dialog> {
-        let mut next = None;
-        let mut news = false;
-        let mut stay = true;
-        let custom = extensions::loaded().into_iter().map(|e| Source::Custom(e.id));
-        let own: Vec<_> = Source::ALL.into_iter().chain(custom).filter(|&x| s.settings.uses(x) && palette::has_settings(x)).collect();
-        // It may have been removed or turned off.
-        let page = match page {
-            Page::Extension(source) if !own.contains(&source) => Page::Messages,
-            page => page,
-        };
-        let (page, ()) = dialog::columns(
-            ui,
-            0.0,
-            |page: &Page| egui::Id::unique(("settings", page.label())),
-            |ui| {
-                let mut chosen = page;
-                for p in Page::ALL {
-                    if dialog::choice(ui, p == page, p.label(), theme::TEXT) {
-                        chosen = p;
-                    }
-                }
-                if !own.is_empty() {
-                    ui.add_space(10.0);
-                    dialog::heading(ui, "Extensions");
-                }
-                for &source in &own {
-                    let p = Page::Extension(source);
-                    if dialog::choice(ui, p == page, p.label(), theme::source(source)) {
-                        chosen = p;
-                    }
-                }
-                chosen
-            },
-            |ui, page| match page {
-                Page::Messages => self.message_settings(ui, s),
-                Page::VrChat => {
-                    dialog::heading(ui, "Nothing showing up in VRChat?");
-                    stage::troubleshooting(ui, &mut s.settings);
-                    ui.add_space(10.0);
-                    dialog::heading(ui, "Connection");
-                    stage::connection_settings(ui, &mut s.settings);
-                }
-                &Page::Extension(source) => {
-                    ui.label(egui::RichText::new(source.label()).font(theme::medium(17.0)).color(theme::source(source)));
-                    ui.add_space(4.0);
-                    ui.push_id(source.label(), |ui| palette::setup(ui, source, &mut s.settings, &mut self.palette));
-                    ui.add_space(10.0);
-                    if ui.link("What it can show").clicked() {
-                        next = Some(source);
-                    }
-                }
-                Page::Updates => {
-                    stage::update_settings(ui, &mut s.settings);
-                    news = ui.link("What's new in this version").clicked();
-                }
-                Page::Help => {
-                    if ui.button("Show the welcome tour").clicked() {
-                        self.tour.start();
-                        stay = false;
-                    }
-                    ui.add_space(10.0);
-                    dialog::heading(ui, "Keys");
-                    egui::Grid::new("keys").num_columns(2).spacing([24.0, 6.0]).show(ui, |ui| {
-                        for (key, does) in KEYS {
-                            ui.label(egui::RichText::new(key).color(theme::MUTED));
-                            ui.label(does);
-                            ui.end_row();
-                        }
-                    });
-                }
-            },
-        );
-        if news {
-            self.news = whats_new::latest();
-            return Some(Dialog::WhatsNew);
-        }
-        if let Some(source) = next {
-            self.extension_menu.selected = source;
-            return Some(Dialog::Extensions(Some(source)));
-        }
-        stay.then_some(Dialog::Settings(page))
-    }
-
-    fn message_settings(&mut self, ui: &mut egui::Ui, s: &mut Shared) {
-        dialog::heading(ui, "How to arrange them");
-        let list = ui.radio(!s.settings.timeline, "List: one after another");
-        theme::paragraph(ui, egui::RichText::new("Enough for most.").small().color(theme::MUTED));
-        ui.add_space(2.0);
-        let timeline = ui.radio(s.settings.timeline, "Timeline: free placement");
-        theme::paragraph(ui, egui::RichText::new("For messages that overlap, pauses and exact times.").small().color(theme::MUTED));
-        if timeline.clicked() {
-            s.settings.timeline = true;
-            self.ask_line_up = false;
-        } else if list.clicked() && s.settings.timeline {
-            // Only asks when the list can't show everything.
-            self.ask_line_up = !s.project.is_list();
-            s.settings.timeline = self.ask_line_up;
-        }
-        if self.ask_line_up {
-            let question = "The list plays messages one after another. Pauses go away, and messages that overlap take turns instead.";
-            theme::paragraph(ui, egui::RichText::new(question).color(theme::WARN));
-            ui.horizontal(|ui| {
-                if ui.button("Switch to the list").clicked() {
-                    self.history.add_undo(&s.project);
-                    s.project.line_up();
-                    s.settings.timeline = false;
-                    self.ask_line_up = false;
-                }
-                if ui.button("Cancel").clicked() {
-                    self.ask_line_up = false;
-                }
-            });
-        }
-        ui.add_space(10.0);
-        dialog::heading(ui, "Sound");
-        ui.add(theme::Switch::new(&mut s.settings.notify_sound, "Play VRChat's sound for each message"));
-    }
-
-    fn undo_items(&mut self, ui: &mut egui::Ui, project: &mut Project) {
-        if theme::menu_item(ui, self.history.has_undo(project), "Undo", "Ctrl+Z") {
-            self.undo(project);
-        }
-        if theme::menu_item(ui, self.history.has_redo(project), "Redo", "Ctrl+Shift+Z") {
-            self.redo(project);
-        }
-    }
-
-    /// The right-click menu on empty space in the timeline.
-    fn loop_items(&mut self, ui: &mut egui::Ui, s: &mut Shared, pos: f64) {
-        let project = &mut s.project;
-        if theme::menu_item(ui, true, "Add message", "") {
-            self.add(project, pos, true);
-        }
-        if theme::menu_item(ui, true, "Add layer", "") {
-            self.add_layer(project);
-        }
-        if let Some(layer) = self.timeline.menu_layer
-            && theme::menu_item(ui, project.can_remove_layer(layer), "Remove this layer", "")
+    /// While stopped, the position stays within the message that's selected.
+    fn rest_at_selected(&self, s: &mut Shared) {
+        let pos = s.playback.position(s.project.length);
+        if !s.playback.playing
+            && let Some(c) = self.selected.and_then(|id| s.project.get(id))
+            && !(c.start..c.end()).contains(&pos)
         {
-            project.remove_layer(layer);
-        }
-        self.undo_items(ui, project);
-        if theme::menu_item(ui, true, "Back to the start", "Home") {
-            s.playback.seek(0.0);
-        }
-        if theme::menu_item(ui, !self.timeline.fit, "Show whole loop", "Ctrl+scroll") {
-            self.timeline.fit = true;
+            s.playback.seek(c.start);
         }
     }
 
-    /// The buttons above the timeline.
-    fn timeline_bar(&mut self, ui: &mut egui::Ui, project: &mut Project, pos: f64) {
-        ui.horizontal(|ui| {
-            // In a small window, the button to zoom out takes the place of the label.
-            let label = self.timeline.fit || ui.available_width() >= 690.0;
-            if ui.button("Add message").clicked() {
-                self.add(project, pos, true);
-            }
-            if ui.button("Add layer").on_hover_text("Messages on higher layers cover the ones below").clicked() {
-                self.add_layer(project);
-            }
-            ui.add_space(8.0);
-            if label {
-                ui.label("Starts over after");
-            }
-            let shortest = project.last_end().max(MIN_LENGTH);
-            let length = theme::seconds(&mut project.length).range(shortest..=3600.0).speed(0.25);
-            ui.add(length).on_hover_text("How long until the messages start over");
-            if !self.timeline.fit && ui.button("Show everything").clicked() {
-                self.timeline.fit = true;
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                match messages::undo_buttons(ui, (self.history.has_undo(project), self.history.has_redo(project))) {
-                    Some(messages::Action::Undo) => self.undo(project),
-                    Some(_) => self.redo(project),
-                    None => {}
-                }
-            });
-        });
+    pub fn edit_current(&mut self, s: &Shared, pos: f64) {
+        if let Some(c) = s.project.shown_at(pos) {
+            self.selected = Some(c.id);
+        }
+        self.follow = false;
+        self.bubble.write();
     }
 
-    fn list_action(&mut self, s: &mut Shared, action: messages::Action) {
-        use messages::Action;
-        let project = &mut s.project;
-        match action {
-            Action::Add => self.add(project, 0.0, false),
-            Action::Undo => self.undo(project),
-            Action::Redo => self.redo(project),
-            Action::Select(id) => {
-                self.timeline.selected = Some(id);
-                self.editor.focus = true;
-            }
-            Action::Move { id, down } => {
-                self.timeline.selected = Some(id);
-                project.list_move(id, down);
-            }
-            Action::Seconds(id, seconds) => project.list_set_duration(id, seconds),
-            Action::Duplicate(id) => {
-                self.timeline.selected = Some(id);
-                self.duplicate(project, false);
-            }
-            Action::Delete(id) => {
-                let keep = self.timeline.selected.filter(|&selected| selected != id);
-                self.timeline.selected = Some(id);
-                self.delete(project, false);
-                self.timeline.selected = keep.or(self.timeline.selected);
-            }
+    pub fn go_to_start(&mut self, s: &mut Shared) {
+        s.playback.seek(0.0);
+        if !s.playback.playing {
+            self.selected = s.project.order().first().map(|c| c.id);
+            self.reveal();
         }
     }
+}
 
-    /// Says a message was deleted and offers to bring it back.
-    fn deleted_note(&mut self, ctx: &egui::Context, project: &mut Project) {
-        if self.deleted.as_ref().is_some_and(|(at, after)| at.elapsed() > DELETED_NOTE || after != project) {
-            self.deleted = None;
-        }
-        if self.deleted.is_none() {
-            return;
-        }
-        let at = ctx.content_rect().center_bottom() - egui::vec2(0.0, 14.0);
-        let note = Area::new(egui::Id::unique("deleted")).order(Order::Foreground).pivot(Align2::CENTER_BOTTOM).fixed_pos(at);
-        let undo = note.show(ctx, |ui| {
-            Frame::popup(ui.style()).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Message deleted");
-                    ui.button("Undo").clicked()
-                })
-                .inner
-            })
-            .inner
-        });
-        if undo.inner {
-            self.undo(project);
-        }
+/// Changing messages.
+impl App {
+    fn reveal(&mut self) {
+        self.strip.reveal = true;
+        self.timeline.reveal();
     }
 
-    fn act(&mut self, project: &mut Project, action: Option<editor::Action>) {
-        match action {
-            Some(editor::Action::Delete) => self.delete(project, true),
-            Some(editor::Action::Duplicate) => self.duplicate(project, true),
-            Some(editor::Action::Edit(target)) => self.edit_piece(project, target),
-            Some(editor::Action::LiveInfo) => self.open(Dialog::LiveInfo),
-            // Straight to what there is to fill in.
-            Some(editor::Action::SetUp(source)) if palette::has_settings(source) => self.open(Dialog::Settings(Page::Extension(source))),
-            Some(editor::Action::SetUp(source)) => self.open(Dialog::Extensions(Some(source))),
-            None => {}
-        }
+    pub fn select(&mut self, s: &mut Shared, id: u64) {
+        self.selected = Some(id);
+        self.follow = false;
+        self.rest_at_selected(s);
+        self.reveal();
     }
 
-    fn edit_piece(&mut self, project: &Project, target: piece_editor::Target) {
-        self.piece = self.timeline.selected.and_then(|id| piece_editor::Editor::open(project, id, target));
-        if self.piece.is_some() {
-            self.open(Dialog::Piece);
-        }
-    }
-
-    fn undo(&mut self, project: &mut Project) {
+    pub fn undo(&mut self, project: &mut Project) {
         if let Some(p) = self.history.undo(project).cloned() {
             self.restore(project, p);
         }
     }
 
-    fn redo(&mut self, project: &mut Project) {
+    pub fn redo(&mut self, project: &mut Project) {
         if let Some(p) = self.history.redo(project).cloned() {
             self.restore(project, p);
         }
@@ -448,50 +283,277 @@ impl App {
     /// Go to another state of the project and select the message that changed.
     fn restore(&mut self, project: &mut Project, to: Project) {
         if let Some(c) = to.clips.iter().find(|c| project.get(c.id) != Some(*c)) {
-            self.timeline.selected = Some(c.id);
+            self.selected = Some(c.id);
         }
         *project = to;
+        self.popup = None;
+        self.place = None;
+        self.said = None;
+        self.reveal();
     }
 
-    /// Add an empty message: near `pos` on the timeline, or at the end of the list.
-    fn add(&mut self, project: &mut Project, pos: f64, timeline: bool) {
-        self.timeline.selected = Some(if timeline {
-            let near = (pos * 4.0).ceil() / 4.0;
-            project.add_clip_near(0, near, NEW_CLIP_LEN, String::new())
-        } else {
-            project.list_add(project.clips.len(), messages::NEW_SECONDS, String::new())
-        });
-        self.editor.focus = true;
+    pub fn add(&mut self, s: &mut Shared) {
+        self.history.add_undo(&s.project);
+        let id = s.project.append(NEW_SECONDS, String::new());
+        self.page_open = false;
+        self.popup = None;
+        self.select(s, id);
+        self.bubble.write();
     }
 
-    fn add_layer(&mut self, project: &mut Project) {
-        project.add_layer();
-        self.timeline.show_top_layer();
-    }
-
-    fn duplicate(&mut self, project: &mut Project, timeline: bool) {
-        if let Some(c) = self.timeline.selected.and_then(|id| project.get(id)).cloned() {
-            self.timeline.selected = Some(if timeline {
-                project.add_clip_near(c.layer, c.end(), c.duration, c.text)
-            } else {
-                project.list_add(project.index(c.id).map_or(usize::MAX, |i| i + 1), c.duration, c.text)
-            });
-        }
-    }
-
-    fn delete(&mut self, project: &mut Project, timeline: bool) {
-        let Some(id) = self.timeline.selected.take() else { return };
-        let Some(index) = project.index(id) else { return };
-        // So that undo brings back exactly this, however recent the last change was.
+    pub fn duplicate(&mut self, project: &mut Project) {
         self.history.add_undo(project);
-        if timeline {
-            project.remove(id);
-        } else {
-            project.list_remove(id);
-            // The one that took its place, or the last one.
-            self.timeline.selected = project.clips.get(index).or(project.clips.last()).map(|c| c.id);
+        if let Some(copy) = self.selected.and_then(|id| project.duplicate(id)) {
+            self.selected = Some(copy);
+            self.follow = false;
+            self.reveal();
         }
-        self.deleted = Some((Instant::now(), project.clone()));
+    }
+
+    pub fn delete(&mut self, s: &mut Shared) {
+        let Some(id) = self.selected else { return };
+        let order: Vec<_> = s.project.order().iter().map(|c| c.id).collect();
+        let Some(at) = order.iter().position(|&i| i == id) else { return };
+        // So that undo brings back exactly what there was, however recent the last change is.
+        self.history.add_undo(&s.project);
+        s.project.delete(id, s.settings.timeline);
+        self.selected = order.get(at + 1).or(at.checked_sub(1).and_then(|i| order.get(i))).copied();
+        self.say("Message deleted");
+        self.rest_at_selected(s);
+        self.reveal();
+    }
+
+    /// Swap the selected message with the one before or after it.
+    pub fn move_message(&mut self, s: &mut Shared, later: bool) {
+        let Some(id) = self.selected else { return };
+        self.history.add_undo(&s.project);
+        s.project.move_by_one(id, later);
+        self.rest_at_selected(s);
+        self.reveal();
+    }
+}
+
+/// Keys.
+impl App {
+    fn keys(&mut self, ctx: &Context, s: &mut Shared) {
+        let focused = ctx.memory(|m| m.focused());
+        let writing = focused == Some(bubble::text_id());
+        let typing = ctx.text_edit_focused();
+        let was_typing = std::mem::replace(&mut self.typing, typing);
+        let press = |modifiers: Modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
+        let open = self.popup.is_some() || egui::Popup::is_any_open(ctx);
+        let messages = !self.page_open;
+
+        if press(Modifiers::COMMAND, Key::Enter) {
+            self.start_or_stop(ctx, s);
+            return;
+        }
+        if open {
+            return;
+        }
+        if !typing || writing {
+            // The text field only knows its own changes, so undo is for all messages there too.
+            let redo = press(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z) || press(Modifiers::COMMAND, Key::Y);
+            if redo {
+                self.redo(&mut s.project);
+            } else if press(Modifiers::COMMAND, Key::Z) {
+                self.undo(&mut s.project);
+            }
+            if messages && self.selected.is_some() && press(Modifiers::COMMAND, Key::K) {
+                if s.playback.playing && self.follow {
+                    self.edit_current(s, s.playback.position(s.project.length));
+                }
+                let anchor = self.insert_button.unwrap_or(bubble::text_id());
+                self.open(ctx, Kind::Insert, anchor);
+                return;
+            }
+        }
+        if typing {
+            return;
+        }
+        if !messages {
+            if !was_typing && press(Modifiers::NONE, Key::Escape) {
+                self.page_open = false;
+            }
+            return;
+        }
+        if press(Modifiers::COMMAND, Key::N) {
+            return self.add(s);
+        }
+        let mut refocus = false;
+        if self.selected.is_some() && press(Modifiers::COMMAND, Key::D) {
+            self.duplicate(&mut s.project);
+            refocus = true;
+        }
+        // The message the keyboard is on. Its other keys only work there.
+        let on = s.project.clips.iter().map(|c| c.id).find(|&id| focused == Some(card_id(id)));
+        if focused.is_none() || on.is_some() {
+            if press(Modifiers::NONE, Key::Space) {
+                return self.start_or_stop(ctx, s);
+            }
+            if self.selected.is_some() && press(Modifiers::NONE, Key::Delete) {
+                self.delete(s);
+                refocus = true;
+            }
+        }
+        if press(Modifiers::NONE, Key::Home) {
+            self.go_to_start(s);
+            refocus = true;
+        }
+        if let Some(id) = on.filter(|&id| s.project.get(id).is_some()) {
+            refocus |= self.card_keys(ctx, s, id);
+        }
+        if refocus
+            && on.is_some()
+            && !ctx.memory(|m| m.has_focus(bubble::text_id()))
+            && let Some(id) = self.selected
+        {
+            ctx.memory_mut(|m| m.request_focus(card_id(id)));
+        }
+    }
+
+    /// Keys for the message with this id. Returns whether the keyboard should follow the selection.
+    fn card_keys(&mut self, ctx: &Context, s: &mut Shared, id: u64) -> bool {
+        let press = |modifiers: Modifiers, key| ctx.input_mut(|i| i.consume_key(modifiers, key));
+        if press(Modifiers::NONE, Key::Enter) {
+            self.select(s, id);
+            self.bubble.write();
+            return false;
+        }
+        for (key, later) in [(Key::ArrowLeft, false), (Key::ArrowRight, true)] {
+            let fine = press(Modifiers::ALT | Modifiers::SHIFT, key);
+            if fine || press(Modifiers::ALT, key) {
+                self.select(s, id);
+                if s.settings.timeline {
+                    let by = if fine { 0.05 } else { 0.25 };
+                    s.project.nudge(id, if later { by } else { -by });
+                    self.rest_at_selected(s);
+                } else {
+                    self.move_message(s, later);
+                }
+                return true;
+            }
+            if press(Modifiers::NONE, key) {
+                let order: Vec<_> = s.project.order().iter().map(|c| c.id).collect();
+                let at = order.iter().position(|&i| i == id).unwrap_or(0);
+                let to = if later { at + 1 } else { at.wrapping_sub(1) };
+                if let Some(&to) = order.get(to) {
+                    self.select(s, to);
+                }
+                return true;
+            }
+        }
+        if s.settings.timeline {
+            for (key, up) in [(Key::ArrowUp, true), (Key::ArrowDown, false)] {
+                if press(Modifiers::ALT, key) {
+                    self.select(s, id);
+                    self.history.add_undo(&s.project);
+                    if !s.project.change_layer(id, up) {
+                        self.say("The layer has a message at the same time.");
+                    }
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
+/// The strip at the bottom.
+impl App {
+    fn show_strip(&mut self, ui: &mut Ui, s: &mut Shared, pos: f64) {
+        let ctx = ui.ctx().clone();
+        let tight = ui.available_width() < 760.0;
+        let timing = s.settings.timeline;
+        ui.spacing_mut().item_spacing.y = 8.0;
+        ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), CONTROL), Layout::left_to_right(Align::Center), |ui| {
+            let menu = ui.add(Button::new("Messages").end(Icon::Down).open(self.is_open(Kind::Messages)));
+            if menu.clicked() {
+                self.toggle(&ctx, Kind::Messages, menu.id);
+            }
+            if ui.add(Button::new("Add message").icon(Icon::Plus)).clicked() {
+                self.add(s);
+            }
+            let undo = if timing && tight { Button::icon_only(Icon::Undo, "Undo") } else { Button::new("Undo").icon(Icon::Undo) };
+            if ui.add_enabled(self.history.has_undo(&s.project), undo).on_hover_text("Ctrl+Z").clicked() {
+                self.undo(&mut s.project);
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let views = [(false, "Order", "One message after another"), (true, "Timing", "Exact times and overlaps")];
+                if let Some(view) = widgets::segments(ui, timing, &views) {
+                    s.settings.timeline = view;
+                    self.popup = None;
+                    self.reveal();
+                }
+                if timing {
+                    // From right to left.
+                    if !self.timeline.fit && widgets::button(ui, "Show all") {
+                        self.timeline.fit = true;
+                    }
+                    ui.label("s");
+                    let shortest = s.project.last_end().max(MIN_LENGTH);
+                    ui.add(Number::new(&mut s.project.length, shortest..=MAX_SECONDS.max(shortest), 0.5).bare());
+                    ui.label(if tight { "Repeat" } else { "Repeat after" });
+                }
+                let room = ui.available_width();
+                if room > 40.0 && !self.said().is_empty() {
+                    let p = theme::palette(ui.ctx());
+                    let text = widgets::one_line(ui, self.said(), FontId::proportional(13.0), p.muted, room - 8.0);
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(room, CONTROL), Sense::hover());
+                    ui.painter().galley(Pos2::new(rect.min.x, rect.center().y - text.size().y / 2.0), text, p.muted);
+                }
+            });
+        });
+
+        let playing = s.playback.playing;
+        let current = if playing { s.project.shown_at(pos).map(|c| c.id) } else { None };
+        let selected = self.selected.filter(|_| !(playing && self.follow));
+        let sending = s.playback.sending();
+        let mut menu = None;
+        if timing {
+            let room = if ui.ctx().content_rect().height() < 560.0 { 150.0 } else { 178.0 };
+            let look = timeline::Look { playhead: pos, selected, current, sending, room, ignore_click: self.pressed_away };
+            let before = s.project.clone();
+            let out = self.timeline.show(ui, &mut s.project, &look);
+            if out.changing {
+                self.history.add_undo(&before);
+            }
+            if let Some(t) = out.seek {
+                s.playback.seek(t);
+                self.follow = playing;
+                if !playing && let Some(c) = s.project.shown_at(t) {
+                    self.selected = Some(c.id);
+                }
+            }
+            if let Some(id) = out.picked.or(out.added) {
+                self.selected = Some(id);
+                self.follow = false;
+            }
+            if out.added.is_some() {
+                self.bubble.write();
+            }
+            menu = out.menu;
+        } else {
+            let look = strip::Look { selected, current, sending };
+            let out = self.strip.show(ui, &s.project, &look);
+            if let Some(id) = out.picked {
+                self.select(s, id);
+            }
+            if let Some(pause) = out.pause {
+                self.toggle(&ctx, pause.map_or(Kind::EndPause, Kind::Timing), strip::pause_id(pause));
+            }
+            if let Some((id, next)) = out.moved {
+                self.history.add_undo(&s.project);
+                s.project.move_before(id, next);
+                self.select(s, id);
+            }
+            menu = menu.or(out.menu);
+        }
+        if let Some(id) = menu {
+            self.select(s, id);
+            self.open(&ctx, Kind::Message, card_id(id));
+        }
+        self.rest_at_selected(s);
     }
 }
 
@@ -504,13 +566,13 @@ fn serialize(s: &Shared) -> String {
     serde_json::to_string_pretty(&Ref { project: &s.project, settings: &s.settings }).unwrap_or_default()
 }
 
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+impl App {
+    pub fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let shared = self.shared.clone();
         let mut guard = shared.lock().unwrap();
         let s = &mut *guard;
-        let pos = s.playback.position(s.project.length);
+        s.settings.look.apply(&ctx);
 
         if self.weather_edit.0 != s.settings.weather_location {
             self.weather_edit = (s.settings.weather_location.clone(), Instant::now());
@@ -518,160 +580,66 @@ impl eframe::App for App {
         if self.weather_edit.1.elapsed() >= Duration::from_millis(800) {
             weather::configure(&s.settings.weather_location, s.settings.weather_units);
         }
-
-        // Undo and older files can bring back something the list can't show.
-        s.settings.timeline |= !s.project.is_list();
-        let timeline_view = s.settings.timeline;
-
         heart::set_enabled(s.settings.uses(Source::Heart));
-
-        let touring = self.tour.running();
-        self.tour.keys(&ctx);
-
-        // ---- Keyboard shortcuts (only when not typing) ----
-        let command = |key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, key));
-        let shortcuts = !touring && self.dialog.is_none();
-        // Each text in a message only knows its own changes, so undo is for the whole message there too.
-        if shortcuts && (!ctx.egui_wants_keyboard_input() || self.editor.typing(&ctx)) {
-            let redo = ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z));
-            if redo || command(egui::Key::Y) {
-                self.redo(&mut s.project);
-            }
-            if command(egui::Key::Z) {
-                self.undo(&mut s.project);
-            }
-        }
-        if shortcuts && !ctx.egui_wants_keyboard_input() {
-            if command(egui::Key::D) {
-                self.duplicate(&mut s.project, timeline_view);
-            }
-            if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
-                if s.playback.playing {
-                    s.playback.set_playing(false, s.project.length);
-                } else {
-                    s.playback.start(true, s.project.length);
-                }
-            }
-            if ctx.input(|i| i.key_pressed(egui::Key::Delete)) {
-                self.delete(&mut s.project, timeline_view);
-            }
-            if ctx.input(|i| i.key_pressed(egui::Key::Home)) {
-                s.playback.seek(0.0);
-            }
+        self.said.take_if(|(_, at)| at.elapsed() > SAID);
+        self.status.take_if(|(_, at)| at.elapsed() > STATUS);
+        if !ctx.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
+            self.pressed_away = false;
         }
 
-        let height = ui.available_height();
-        let stage = if timeline_view { (height * 0.33).clamp(150.0, 300.0) } else { (height * 0.32).clamp(150.0, 280.0) };
-        let stage = egui::Panel::top("stage").exact_size(stage).frame(Frame::new()).show_separator_line(false);
-        let stage = stage.show(ui, |ui| stage::show(ui, s, pos)).inner;
-        if let Some(dialog) = stage.open {
-            self.open(dialog);
-        }
+        self.popup_input(&ctx, s);
+        self.keys(&ctx, s);
 
-        // ---- The messages ----
-        let frame = Frame::new().fill(theme::GROUND).inner_margin(Margin { left: 18, right: 18, top: 6, bottom: 4 });
-        let before = self.timeline.selected;
-        if timeline_view {
-            // Leaves room to write below, after the buttons above the timeline.
-            let room = ui.available_height() - 184.0 - 42.0;
-            egui::Panel::top("loop").frame(frame).show_separator_line(false).show(ui, |ui| {
-                self.timeline_bar(ui, &mut s.project, pos);
-                let out = self.timeline.show(ui, &mut s.project, pos, room);
-                if let Some(t) = out.seek {
-                    s.playback.seek(t);
-                }
-                self.editor.focus |= out.added;
-                theme::menu(Popup::context_menu(&out.response)).show(|ui| match self.timeline.menu_clip {
-                    Some(id) => {
-                        let action = editor::options(ui, &mut s.project, id);
-                        self.act(&mut s.project, action);
-                    }
-                    None => self.loop_items(ui, s, pos),
-                });
-            });
-        } else {
-            // Leaves room to write, and scrolls when there are more messages than fit.
-            let room = ui.available_height();
-            let list = (messages::full_height(s.project.clips.len()) + 10.0).min((room - 184.0).min(room * 0.6)).max(96.0);
-            egui::Panel::top("messages").exact_size(list).frame(frame).show_separator_line(false).show(ui, |ui| {
-                let can = (self.history.has_undo(&s.project), self.history.has_redo(&s.project));
-                let playhead = s.playback.playing.then_some(pos);
-                if let Some(action) = self.messages.show(ui, &s.project, self.timeline.selected, playhead, can) {
-                    self.list_action(s, action);
-                }
-            });
-        }
-
-        // There is always something to edit: what you picked, else what's nearest the playhead.
-        if self.timeline.selected.is_none_or(|id| s.project.get(id).is_none()) {
+        // There is always something to edit: what was picked, else what's nearest the playhead.
+        let pos = s.playback.position(s.project.length);
+        if self.selected.is_none_or(|id| s.project.get(id).is_none()) {
             let distance = |c: &Clip| (c.start - pos).max(pos - c.end()).max(0.0);
             let nearest = s.project.clips.iter().min_by(|a, b| distance(a).total_cmp(&distance(b)));
-            self.timeline.selected = nearest.map(|c| c.id);
+            self.selected = nearest.map(|c| c.id);
         }
-        // While stopped, the preview follows what you pick. The list has no other way to choose what it shows.
-        if (!timeline_view || self.timeline.selected != before && before.is_some())
-            && !s.playback.playing
-            && let Some(c) = self.timeline.selected.and_then(|id| s.project.get(id))
-            && !(c.start..c.end()).contains(&pos)
-        {
-            s.playback.seek(c.start);
-        }
+        self.rest_at_selected(s);
+        let pos = s.playback.position(s.project.length);
 
-        // ---- Writing ----
-        let frame = Frame::new().fill(theme::GROUND).inner_margin(Margin { left: 18, right: 18, top: 8, bottom: 10 });
-        let writing = egui::CentralPanel::default().frame(frame).show(ui, |ui| {
-            let Some(id) = self.timeline.selected else {
-                ui.label("Add a message to start writing.");
-                return;
-            };
-            let number = if timeline_view { None } else { s.project.index(id).map(|i| i + 1) };
-            let on_stage = template::render_layers(&s.project.texts_at(pos));
-            let action = self.editor.show(ui, &mut s.project, &mut s.settings, &mut self.palette, id, number, &on_stage);
-            self.act(&mut s.project, action);
-            if timeline_view {
-                s.project.sort();
-            }
-        });
-        self.deleted_note(&ctx, &mut s.project);
-        self.show_dialog(&ctx, s);
+        // ---- The window ----
+        let plain = Frame::new().fill(theme::palette(&ctx).ground);
+        Panel::top("top").exact_size(56.0).frame(plain).show_separator_line(false).show(ui, |ui| self.top_bar(ui, s));
+        let mut bubble = None;
+        if self.page_open {
+            CentralPanel::default().frame(plain).show(ui, |ui| self.show_settings(ui, s));
+        } else {
+            let frame = plain.inner_margin(Margin { left: 12, right: 12, top: 8, bottom: 12 });
+            Panel::bottom("strip").resizable(false).frame(frame).show_separator_line(false).show(ui, |ui| self.show_strip(ui, s, pos));
+            CentralPanel::default().frame(plain).show(ui, |ui| bubble = self.show_stage(ui, s, pos));
+        }
+        self.show_popup(&ctx, s, bubble);
+
         // After everything that changes the settings.
         music::configure(s.settings.music_player, &s.settings.music_symbols);
         headset::configure(&s.settings.headset_charging);
         extensions::configure(&s.settings);
 
-        // Without the empty space at the bottom.
-        let mut text = writing.response.rect.shrink(6.0);
-        text.max.y = text.max.y.min(text.min.y + 190.0);
-        let places = Places { text, start: stage.start };
-        let progress = Progress::of(s);
-        self.tour.show(&ctx, &places, progress, &mut s.settings);
-        if touring && !self.tour.running() {
-            s.settings.tour_seen = tour::VERSION;
+        let title = if s.playback.sending() { "Blurb: sending" } else { name::NAME };
+        if title != self.title {
+            self.title = title;
+            ctx.send_viewport_cmd(ViewportCommand::Title(title.into()));
         }
-        // One at a time: the tour goes first.
-        if !self.tour.running() {
-            if self.news_due && self.dialog.is_none() {
-                self.news_due = false;
-                self.open(Dialog::WhatsNew);
-                ctx.request_repaint();
-            }
-            if !self.news_due {
-                s.settings.version_seen = update::Version::current().to_string();
-            }
-        }
-
         self.history.feed_state(ctx.input(|i| i.time), &s.project);
+        let playing = s.playback.playing;
         drop(guard);
-        self.autosave(false);
+        // Keep going: smooth while playing, once a second otherwise, for the time and other values.
+        let busy = playing || self.place.is_some();
+        ctx.request_repaint_after(if busy { Duration::from_millis(33) } else { Duration::from_secs(1) });
+    }
+}
 
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
+        self.autosave(false);
         // `main` starts the new version once the window is closed.
         if update::install_status() == update::Install::Done {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
         }
-
-        // Keep the UI ticking: smooth while playing, once a second otherwise (for clock vars).
-        let playing = self.shared.lock().unwrap().playback.playing;
-        ctx.request_repaint_after(if playing { Duration::from_millis(33) } else { Duration::from_secs(1) });
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -684,10 +652,10 @@ impl eframe::App for App {
         }
         // Clear the bubble on exit.
         let s = self.shared.lock().unwrap();
-        if s.playback.sending() {
-            if let Ok(sender) = crate::osc::Sender::new() {
-                let _ = sender.chatbox(&s.settings.target(), "", false);
-            }
+        if s.playback.sending()
+            && let Ok(sender) = crate::osc::Sender::new()
+        {
+            let _ = sender.chatbox(&s.settings.target(), "", false);
         }
     }
 }

@@ -43,9 +43,9 @@ impl Test {
             Test::Is => "is",
             Test::IsNot => "is not",
             Test::Contains => "contains",
-            Test::Lacks => "doesn't contain",
-            Test::Empty => "has nothing to show",
-            Test::Filled => "has something to show",
+            Test::Lacks => "doesn’t contain",
+            Test::Empty => "is empty",
+            Test::Filled => "is not empty",
         }
     }
 

@@ -4,6 +4,7 @@ set -eu
 
 bin="$HOME/.local/bin"
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps"
 
 if [ "$(id -u)" = 0 ]; then
     echo "Run this without sudo, as the user who installed Blurb." >&2
@@ -17,7 +18,7 @@ for name in blurb vrcosc; do
         found=1
     fi
     # The .new files are only there if an install or update was cut off.
-    rm -f "$bin/$name" "$bin/$name.new" "$bin/.$name.new" "$apps/$name.desktop" "$apps/$name.desktop.new"
+    rm -f "$bin/$name" "$bin/$name.new" "$bin/.$name.new" "$apps/$name.desktop" "$apps/$name.desktop.new" "$icons/$name.png"
 done
 if [ -z "$found" ]; then
     echo "Blurb isn't installed for this user."

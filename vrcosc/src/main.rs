@@ -3,35 +3,35 @@
 
 mod api;
 mod app;
+mod bubble;
 mod condition;
-mod dialog;
-mod editor;
 mod emoji;
 mod engine;
-mod extension_menu;
 mod extensions;
 mod headset;
 mod heart;
+mod insert;
 mod install;
-mod messages;
+mod live;
 mod model;
 mod music;
 mod name;
 mod osc;
-mod palette;
-mod piece_editor;
 mod pieces;
+mod popup;
 mod script;
+mod settings;
 mod slimevr;
 mod stage;
+mod strip;
 mod sysstats;
 mod template;
 mod theme;
 mod timeline;
-mod tour;
 mod update;
 mod weather;
 mod whats_new;
+mod widgets;
 mod ytmdesktop;
 
 use eframe::egui;
@@ -69,10 +69,17 @@ fn main() -> eframe::Result {
     update::spawn();
     engine::spawn(shared.clone());
 
+    // macOS shows this one instead of the app's own while it runs, so it needs the same margins.
+    #[cfg(target_os = "macos")]
+    let icon = include_bytes!("../../packaging/icons/png/macos/icon-512.png");
+    #[cfg(not(target_os = "macos"))]
+    let icon = include_bytes!("../../packaging/icons/png/linux/icon-256.png");
+    let icon = eframe::icon_data::from_png_bytes(icon).unwrap_or_default();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(name::NAME)
             .with_app_id(name::app_id())
+            .with_icon(icon)
             .with_inner_size([900.0, 600.0])
             .with_min_inner_size([640.0, 500.0]),
         ..Default::default()

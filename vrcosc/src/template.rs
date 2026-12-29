@@ -45,13 +45,13 @@ impl Source {
     /// What it's for, and what it needs.
     pub fn about(self) -> &'static str {
         match self {
-            Self::Time => "The time, date and day of the week",
-            Self::Weather => "The weather in your city",
-            Self::Music => "Your song from Spotify in Chrome, or YTMDesktop",
-            Self::Heart => "Your pulse, from an Apple Watch or chest strap",
-            Self::Trackers => "Battery and number of your SlimeVR trackers",
-            Self::Headset => "Battery of your VR headset",
-            Self::Computer => "How busy your computer is",
+            Self::Time => "Time, date and day of the week",
+            Self::Weather => "Weather for a city",
+            Self::Music => "Song from Spotify in Chrome or YTMDesktop",
+            Self::Heart => "Heart rate from an Apple Watch or chest strap",
+            Self::Trackers => "Battery and number of SlimeVR trackers",
+            Self::Headset => "Battery and charging status of the VR headset",
+            Self::Computer => "Processor, graphics card and memory use",
             Self::Custom(id) => extensions::get(id).map_or("", |e| extensions::intern(&e.manifest.about)),
         }
     }
@@ -133,8 +133,8 @@ pub const VARIABLES: &[VarInfo] = &[
     VarInfo { name: "Condition", label: "Conditions", source: Source::Weather, description: "Weather conditions (Partly cloudy)" },
     VarInfo { name: "Temp", label: "Temperature", source: Source::Weather, description: "Temperature (12°C)" },
     VarInfo { name: "FeelsLike", label: "Feels like", source: Source::Weather, description: "Feels-like temperature (9°C)" },
-    VarInfo { name: "TempHigh", label: "Today's high", source: Source::Weather, description: "Today's high (14°C)" },
-    VarInfo { name: "TempLow", label: "Today's low", source: Source::Weather, description: "Today's low (6°C)" },
+    VarInfo { name: "TempHigh", label: "Highest today", source: Source::Weather, description: "Today's high (14°C)" },
+    VarInfo { name: "TempLow", label: "Lowest today", source: Source::Weather, description: "Today's low (6°C)" },
     VarInfo { name: "Humidity", label: "Humidity in %", source: Source::Weather, description: "Relative humidity in % (65)" },
     VarInfo { name: "Wind", label: "Wind", source: Source::Weather, description: "Wind speed (12 km/h)" },
     VarInfo { name: "Sunrise", label: "Sunrise", source: Source::Weather, description: "Sunrise at the place, local time (07:58)" },
@@ -510,28 +510,6 @@ pub fn render(template: &str) -> String {
     out
 }
 
-/// Wrap what's written around each variable of `source` that has no data, up to the ends of its line or the
-/// next section, in `[[ ]]`. `None` if everything without data is in a section already.
-pub fn hide_missing(template: &str, source: Source) -> Option<String> {
-    let wrap = |text: &str| -> String {
-        let missing = |line: &str| {
-            tokens(line).into_iter().any(|(range, token)| {
-                token == Token::Variable(source) && value(line[range].trim_matches(['{', '}']).trim()).is_none()
-            })
-        };
-        let lines = text.split('\n').map(|line| if missing(line) { format!("[[{line}]]") } else { line.to_owned() });
-        lines.collect::<Vec<_>>().join("\n")
-    };
-    let mut out = String::new();
-    let mut rest = template;
-    while let Some((before, section, after)) = next_section(rest) {
-        out += &format!("{}[[{section}]]", wrap(before));
-        rest = after;
-    }
-    out += &wrap(rest);
-    (out != template).then_some(out)
-}
-
 /// Split at the first `[[section]]` into the text before, inside and after it.
 pub fn next_section(template: &str) -> Option<(&str, &str, &str)> {
     let (before, rest) = template.split_once("[[")?;
@@ -616,16 +594,6 @@ mod tests {
         assert_eq!(render("hi {{Nope}} there"), "hi {{Nope}} there");
         assert_eq!(render("no vars"), "no vars");
         assert_eq!(render("broken {{Time"), "broken {{Time");
-    }
-
-    #[test]
-    fn hides_only_lines_without_data() {
-        let hide = |text| hide_missing(text, Source::Heart);
-        assert_eq!(hide("hi\n❤ {{Heartbeat}} bpm\n{{Weekday}}").unwrap(), "hi\n[[❤ {{Heartbeat}} bpm]]\n{{Weekday}}");
-        // Sections can't be nested, so the ones already there stay as they are.
-        assert_eq!(hide("❤ {{Heartbeat}}[[ {{TrackerBattery}}%]]").unwrap(), "[[❤ {{Heartbeat}}]][[ {{TrackerBattery}}%]]");
-        assert_eq!(hide("[[{{Heartbeat}}]] {{TrackerBattery}}"), None);
-        assert_eq!(render(&hide("hi\n{{Heartbeat}}").unwrap()), "hi");
     }
 
     #[test]

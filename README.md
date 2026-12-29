@@ -4,7 +4,7 @@ Show your own messages, the song you're listening to, the time and more in your 
 
 **[Download for Windows, Linux and macOS](https://github.com/zHappySnake/vrcosctextthingymabob/releases/latest)**
 
-![Blurb playing three messages in turn: a greeting, the current song with a progress bar, and the time with CPU and GPU usage](docs/images/demo.gif)
+![Blurb playing three messages in turn: a greeting, the current song with a progress bar, and the time with CPU and memory usage](docs/images/demo.gif)
 
 ## What it can show
 
@@ -17,13 +17,13 @@ Show your own messages, the song you're listening to, the time and more in your 
 - **Your computer**: CPU, GPU and memory use
 - **Anything else**, with [custom extensions](docs/extensions.md)
 
-Turn on what you use under **Extensions**, then click **+** in a message and pick from **Live info…**, which shows each value as it is right now:
+Click **Insert** to add live info or emoji to a message. The list shows the current values:
 
-![The Add live info window open on the Music tab, listing the song, artist and progress bar with their current values](docs/images/live-info.png)
+![The Insert list open above a message, with live info and its current values](docs/images/live-info.png)
 
-If you want messages to overlap or start at exact times, switch to the timeline under **Settings → Messages**:
+If you want messages to overlap or start at exact times, switch from **Order** to **Timing**:
 
-![The timeline view, with messages on two layers and a playhead](docs/images/timeline.png)
+![Messages on two layers in the Timing view](docs/images/timeline.png)
 
 ## Install
 
@@ -44,7 +44,7 @@ When a new version is out, an **Update** button appears in the app. One click in
 ## Get started
 
 1. In VRChat, open the Action Menu and turn on **Options → OSC → Enabled**.
-2. Open Blurb. A short tour helps you write your first message.
+2. Open Blurb and type a message into the bubble, or pick one of the examples below it.
 3. Click **Start sending**. To try your messages without anyone seeing them, click **Preview** instead.
 
 The [full guide](vrcosc/README.md) covers everything else, including keyboard shortcuts and all the live info you can add.
@@ -59,7 +59,7 @@ This works with the Spotify **web player** in Chrome or another Chromium browser
 
 ## Common questions
 
-**Nothing shows up in VRChat.** Turn OSC off and on again in the Action Menu, and close any other chatbox app. While sending, **Not showing up?** in the app lists more to check.
+**Nothing shows up in VRChat.** Turn OSC off and on again in the Action Menu, and close any other chatbox app. While sending, **Check connection** lists more to check.
 
 **Does it work with VRChat on a standalone Quest?** Run Blurb on a computer on the same network, and enter the Quest's IP address under **Settings → VRChat**.
 
@@ -77,4 +77,4 @@ To add your own live info, see [Making extensions](docs/extensions.md). To build
 
 ## License
 
-Blurb is free software under the [GNU General Public License, version 3](LICENSE). The bundled Noto Sans fonts are under the [SIL Open Font License](vrcosc/fonts/OFL.txt).
+Blurb is free software under the [GNU General Public License, version 3](LICENSE). The bundled Commissioner and Noto Sans fonts are under the SIL Open Font License ([Commissioner](vrcosc/fonts/Commissioner-OFL.txt), [Noto Sans](vrcosc/fonts/NotoSans-OFL.txt)).

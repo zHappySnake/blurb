@@ -6,6 +6,7 @@ here=$(cd -- "$(dirname -- "$0")" && pwd)
 bin="$HOME/.local/bin"
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 # An install from when the app was called vrcosc keeps its file names, so pins and scripts still work.
+icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps"
 name=blurb
 if [ -e "$apps/vrcosc.desktop" ]; then
     name=vrcosc
@@ -20,11 +21,13 @@ if [ ! -f "$here/blurb" ]; then
     exit 1
 fi
 
-mkdir -p "$bin" "$apps"
+mkdir -p "$bin" "$apps" "$icons"
 # Renamed into place, so this also works while Blurb is running.
 cp "$here/blurb" "$bin/.$name.new"
 chmod 755 "$bin/.$name.new"
 mv -f "$bin/.$name.new" "$bin/$name"
+
+cp "$here/blurb.png" "$icons/$name.png"
 
 cat > "$apps/$name.desktop" <<END
 [Desktop Entry]
@@ -32,6 +35,7 @@ Type=Application
 Name=Blurb
 Comment=VRChat chatbox timeline
 Exec="$bin/$name"
+Icon=$name
 Terminal=false
 Categories=Utility;
 StartupWMClass=$name

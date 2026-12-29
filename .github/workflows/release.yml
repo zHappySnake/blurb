@@ -93,6 +93,7 @@ jobs:
           old="vrcosc-v$VERSION-$NAME"
           mkdir -p dist "$dir" "$old"
           cp "target/$TARGET/release/blurb" packaging/linux/install.sh packaging/linux/uninstall.sh vrcosc/README.md LICENSE "$dir/"
+          cp packaging/icons/png/linux/icon-256.png "$dir/blurb.png"
           tar -czf "dist/$dir.tar.gz" "$dir"
           # Up to v0.4.1 the app was called vrcosc, and its updater only finds files with that name.
           cp "target/$TARGET/release/blurb" "$old/vrcosc"
@@ -112,7 +113,7 @@ jobs:
             root="dmg-$2"
             app="$root/$1.app"
             mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-            cp LICENSE "$app/Contents/Resources/"
+            cp LICENSE packaging/icons/blurb.icns "$app/Contents/Resources/"
             lipo -create -output "$app/Contents/MacOS/$2" \
               "target/$TARGET/release/blurb" "target/$EXTRA_TARGET/release/blurb"
             sed "s/@VERSION@/$VERSION/g; s/@PROGRAM@/$2/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"

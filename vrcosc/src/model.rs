@@ -6,12 +6,16 @@ use std::time::Instant;
 /// Shortest allowed clip. VRChat throttles chatbox spam, so very short clips wouldn't show anyway.
 pub const MIN_CLIP: f64 = 1.5;
 pub const MIN_LENGTH: f64 = 2.0;
+/// Longest a message can stay, and all of them together.
+pub const MAX_SECONDS: f64 = 3600.0;
+/// How long a new message stays.
+pub const NEW_SECONDS: f64 = 10.0;
 /// VRChat chatbox limits.
 pub const MAX_CHARS: usize = 144;
 pub const MAX_LINES: usize = 9;
 
-/// How many timeline layers a project starts with. Higher ones take priority.
-pub const LAYERS: usize = 2;
+/// The least that's saved as the number of layers, for versions that had empty ones.
+const LAYERS: usize = 2;
 
 fn default_layers() -> usize {
     LAYERS
@@ -40,16 +44,15 @@ pub struct Project {
     pub length: f64,
     pub clips: Vec<Clip>,
     pub next_id: u64,
-    /// Timeline layers, including empty ones. Read it with `layer_count`. Older files always had two.
+    /// Only for older versions, which could have empty layers.
     #[serde(default = "default_layers")]
     pub layers: usize,
 }
 
 impl Default for Project {
     fn default() -> Self {
-        let mut p = Self { length: 20.0, clips: Vec::new(), next_id: 1, layers: LAYERS };
-        p.add_clip(0, 0.0, 10.0, "Hello!".into());
-        p.add_clip(0, 10.0, 10.0, "It's {{Time}} for me".into());
+        let mut p = Self { length: NEW_SECONDS, clips: Vec::new(), next_id: 1, layers: LAYERS };
+        p.add_clip(0, 0.0, NEW_SECONDS, String::new());
         p
     }
 }
@@ -61,29 +64,6 @@ impl Project {
         self.clips.push(Clip { id, layer, start, duration, text });
         self.sort();
         id
-    }
-
-    /// Add a clip in the first free spot on a layer at or after `near`, else anywhere earlier.
-    /// Makes the loop longer when the layer is full.
-    pub fn add_clip_near(&mut self, layer: usize, near: f64, duration: f64, text: String) -> u64 {
-        let mut gaps = Vec::new();
-        let mut from = 0.0;
-        for c in self.clips.iter().filter(|c| c.layer == layer) {
-            gaps.push((from, c.start));
-            from = c.end();
-        }
-        gaps.push((from, self.length));
-
-        let fits = |(lo, hi): (f64, f64)| hi - lo >= MIN_CLIP;
-        let after = gaps.iter().map(|&(lo, hi)| (lo.max(near), hi)).find(|&g| fits(g));
-        let (start, room) = match after.or_else(|| gaps.iter().copied().find(|&g| fits(g))) {
-            Some((lo, hi)) => (lo, hi - lo),
-            None => {
-                self.length = self.length.max(from + duration);
-                (from, duration)
-            }
-        };
-        self.add_clip(layer, start, duration.min(room), text)
     }
 
     pub fn sort(&mut self) {
@@ -115,29 +95,18 @@ impl Project {
 
     /// At least one, and enough for every clip.
     pub fn layer_count(&self) -> usize {
-        self.clips.iter().map(|c| c.layer + 1).fold(self.layers.max(1), usize::max)
+        self.clips.iter().map(|c| c.layer + 1).max().unwrap_or(1)
     }
 
-    /// Add an empty layer on top.
-    pub fn add_layer(&mut self) {
-        self.layers = self.layer_count() + 1;
-    }
-
-    /// Only empty layers can go, and never the last one.
-    pub fn can_remove_layer(&self, layer: usize) -> bool {
-        let count = self.layer_count();
-        count > 1 && layer < count && !self.clips.iter().any(|c| c.layer == layer)
-    }
-
-    /// Remove an empty layer. The ones above move down.
-    pub fn remove_layer(&mut self, layer: usize) {
-        if !self.can_remove_layer(layer) {
-            return;
+    /// Close up layers that have become empty, except for the bottom one: what's there plays in order.
+    pub fn tidy_layers(&mut self) {
+        let mut used: Vec<_> = self.clips.iter().map(|c| c.layer).filter(|&l| l > 0).collect();
+        used.sort_unstable();
+        used.dedup();
+        for c in self.clips.iter_mut().filter(|c| c.layer > 0) {
+            c.layer = used.iter().position(|&l| l == c.layer).map_or(c.layer, |at| at + 1);
         }
-        self.layers = self.layer_count() - 1;
-        for c in self.clips.iter_mut().filter(|c| c.layer > layer) {
-            c.layer -= 1;
-        }
+        self.layers = self.layer_count().max(LAYERS);
     }
 
     /// Move a clip to another layer, starting at `start`. Does nothing if it would overlap there.
@@ -188,13 +157,242 @@ impl Project {
     }
 }
 
-/// Editing as a plain list, where messages follow each other without gaps and the loop is as long as all of them.
+/// Editing messages by their order. The ones on the bottom layer follow each other, with pauses between them where
+/// there's room. The others are on top of them at a time of their own.
 impl Project {
-    /// Whether the list can show this project without changing it.
-    pub fn is_list(&self) -> bool {
-        let same = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    /// Every message, by when it starts. Their numbers in the app are places in this.
+    pub fn order(&self) -> Vec<&Clip> {
+        let mut clips: Vec<_> = self.clips.iter().collect();
+        clips.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.layer.cmp(&b.layer)));
+        clips
+    }
+
+    /// The messages that follow each other.
+    pub fn in_order(&self) -> Vec<&Clip> {
+        self.order().into_iter().filter(|c| c.layer == 0).collect()
+    }
+
+    pub fn on_top(&self) -> Vec<&Clip> {
+        self.order().into_iter().filter(|c| c.layer > 0).collect()
+    }
+
+    /// Change the messages that follow each other. Each comes with the pause before it, which moves along, and
+    /// what's on top keeps its time.
+    fn change_order(&mut self, change: impl FnOnce(&mut Vec<(f64, Clip)>)) {
+        self.sort();
+        let (bottom, top): (Vec<_>, Vec<_>) = std::mem::take(&mut self.clips).into_iter().partition(|c| c.layer == 0);
         let mut at = 0.0;
-        for c in &self.clips {
+        let mut list = Vec::new();
+        for c in bottom {
+            let pause = (c.start - at).max(0.0);
+            at = c.end();
+            list.push((pause, c));
+        }
+        let top_end = top.iter().map(Clip::end).fold(0.0, f64::max);
+        // What's on top may be the reason for the time after the last one.
+        // It's also there when everything is shorter than it can be.
+        let unwanted = list.is_empty() || top_end > at && top_end >= self.length - 1e-6 || self.length <= MIN_LENGTH;
+        let after = if unwanted { 0.0 } else { (self.length - at).max(0.0) };
+        change(&mut list);
+        at = 0.0;
+        for (pause, c) in &mut list {
+            c.start = round(at + *pause);
+            at = c.end();
+        }
+        let after = if list.is_empty() { 0.0 } else { after };
+        self.length = round(at + after).max(top_end).max(MIN_LENGTH);
+        self.clips = list.into_iter().map(|(_, c)| c).chain(top).collect();
+        self.sort();
+        self.tidy_layers();
+    }
+
+    /// Add a message after all others.
+    pub fn append(&mut self, duration: f64, text: String) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        // The new one goes where the pause at the end was.
+        self.set_end_pause(0.0);
+        self.change_order(|list| list.push((0.0, Clip { id, layer: 0, start: 0.0, duration, text })));
+        id
+    }
+
+    /// A copy right after the message.
+    pub fn duplicate(&mut self, id: u64) -> Option<u64> {
+        let mut copy = self.get(id)?.clone();
+        copy.id = self.next_id;
+        self.next_id += 1;
+        let new = copy.id;
+        if copy.layer == 0 {
+            self.change_order(|list| {
+                let at = list.iter().position(|(_, c)| c.id == id).map_or(list.len(), |i| i + 1);
+                list.insert(at, (0.0, copy));
+            });
+        } else {
+            copy.start = copy.end();
+            copy.layer = self.free_layer(copy.layer, new, copy.start, copy.end());
+            self.length = self.length.max(copy.end());
+            self.clips.push(copy);
+            self.sort();
+            self.tidy_layers();
+        }
+        Some(new)
+    }
+
+    /// Remove a message. The ones after it move up, unless they `stay` at their times.
+    pub fn delete(&mut self, id: u64, stay: bool) {
+        if stay || self.get(id).is_some_and(|c| c.layer > 0) {
+            self.remove(id);
+            self.tidy_layers();
+        } else {
+            self.change_order(|list| list.retain(|(_, c)| c.id != id));
+        }
+        if self.clips.is_empty() {
+            self.length = MIN_LENGTH;
+        }
+    }
+
+    /// Where the message is among those that follow each other, and how many there are.
+    pub fn place(&self, id: u64) -> Option<(usize, usize)> {
+        let list = self.in_order();
+        list.iter().position(|c| c.id == id).map(|at| (at, list.len()))
+    }
+
+    /// Put a message before another one, or after all of them.
+    pub fn move_before(&mut self, id: u64, next: Option<u64>) {
+        if next == Some(id) {
+            return;
+        }
+        self.change_order(|list| {
+            let Some(from) = list.iter().position(|(_, c)| c.id == id) else { return };
+            let moved = list.remove(from);
+            let to = next.and_then(|n| list.iter().position(|(_, c)| c.id == n)).unwrap_or(list.len());
+            list.insert(to, moved);
+        });
+    }
+
+    /// Swap a message with the one before or after it.
+    pub fn move_by_one(&mut self, id: u64, later: bool) {
+        self.change_order(|list| {
+            let Some(from) = list.iter().position(|(_, c)| c.id == id) else { return };
+            let to = if later { from + 1 } else { from.wrapping_sub(1) };
+            if to < list.len() {
+                list.swap(from, to);
+            }
+        });
+    }
+
+    pub fn set_duration(&mut self, id: u64, duration: f64) {
+        let duration = duration.clamp(MIN_CLIP, MAX_SECONDS);
+        let Some(clip) = self.get(id).cloned() else { return };
+        if clip.layer == 0 {
+            self.change_order(|list| {
+                if let Some((_, c)) = list.iter_mut().find(|(_, c)| c.id == id) {
+                    c.duration = duration;
+                }
+            });
+            return;
+        }
+        let next = self.clips.iter().filter(|c| c.layer == clip.layer && c.start > clip.start).map(|c| c.start).fold(f64::INFINITY, f64::min);
+        let duration = duration.min(next - clip.start).max(MIN_CLIP);
+        if let Some(c) = self.get_mut(id) {
+            c.duration = duration;
+        }
+        self.length = self.length.max(clip.start + duration);
+    }
+
+    /// How long there's nothing between this message and the one before it.
+    pub fn pause_before(&self, id: u64) -> f64 {
+        let list = self.in_order();
+        let Some(at) = list.iter().position(|c| c.id == id) else { return 0.0 };
+        round((list[at].start - if at > 0 { list[at - 1].end() } else { 0.0 }).max(0.0))
+    }
+
+    pub fn set_pause_before(&mut self, id: u64, pause: f64) {
+        self.change_order(|list| {
+            if let Some((before, _)) = list.iter_mut().find(|(_, c)| c.id == id) {
+                *before = pause.max(0.0);
+            }
+        });
+    }
+
+    pub fn end_pause(&self) -> f64 {
+        round((self.length - self.last_end()).max(0.0))
+    }
+
+    pub fn set_end_pause(&mut self, pause: f64) {
+        self.length = round(self.last_end() + pause.max(0.0)).max(MIN_LENGTH);
+    }
+
+    /// Show a message at a set time, on top of the others.
+    pub fn put_on_top(&mut self, id: u64, start: f64) {
+        let Some(mut clip) = self.get(id).cloned() else { return };
+        if clip.layer == 0 {
+            self.change_order(|list| list.retain(|(_, c)| c.id != id));
+        } else {
+            self.remove(id);
+        }
+        clip.start = round(start.clamp(0.0, MAX_SECONDS));
+        clip.layer = self.free_layer(1, id, clip.start, clip.end());
+        self.length = self.length.max(clip.end());
+        self.clips.push(clip);
+        self.sort();
+        self.tidy_layers();
+    }
+
+    /// Let a message that's on top take its turn with the others.
+    pub fn put_in_order(&mut self, id: u64) {
+        let Some(mut clip) = self.get(id).filter(|c| c.layer > 0).cloned() else { return };
+        self.remove(id);
+        clip.layer = 0;
+        self.change_order(|list| {
+            // After the one it was on top of.
+            let at = list.iter().position(|(_, c)| c.end() > clip.start + 1e-6).map_or(list.len(), |i| i + 1);
+            list.insert(at, (0.0, clip));
+        });
+    }
+
+    fn is_free(&self, layer: usize, id: u64, start: f64, end: f64) -> bool {
+        !self.clips.iter().any(|c| c.id != id && c.layer == layer && c.start < end - 1e-6 && start < c.end() - 1e-6)
+    }
+
+    /// The first layer from this one up with nothing else at that time.
+    fn free_layer(&self, from: usize, id: u64, start: f64, end: f64) -> usize {
+        (from..).find(|&l| self.is_free(l, id, start, end)).unwrap_or(from)
+    }
+
+    /// Move a message in time without touching the others.
+    pub fn nudge(&mut self, id: u64, by: f64) {
+        let (lo, hi) = self.neighbour_bounds(id);
+        if let Some(c) = self.get_mut(id) {
+            c.start = round((c.start + by).clamp(lo, (hi - c.duration).max(lo)));
+        }
+        self.sort();
+    }
+
+    /// Move a message to the layer above or below. Returns whether there was room.
+    pub fn change_layer(&mut self, id: u64, up: bool) -> bool {
+        let top = self.layer_count();
+        let Some(c) = self.get(id) else { return true };
+        let (start, end, layer) = (c.start, c.end(), c.layer);
+        if up && layer >= top || !up && layer == 0 {
+            return true;
+        }
+        let to = if up { layer + 1 } else { layer - 1 };
+        if !self.is_free(to, id, start, end) {
+            return false;
+        }
+        if let Some(c) = self.get_mut(id) {
+            c.layer = to;
+        }
+        self.tidy_layers();
+        true
+    }
+
+    /// Whether every message follows the one before it, without pauses.
+    pub fn is_plain(&self) -> bool {
+        let same = |a: f64, b: f64| (a - b).abs() < 1e-2;
+        let mut at = 0.0;
+        for c in self.order() {
             if c.layer != 0 || !same(c.start, at) {
                 return false;
             }
@@ -203,59 +401,29 @@ impl Project {
         self.clips.is_empty() || same(self.length, at.max(MIN_LENGTH))
     }
 
-    /// Turn any project into a list: one layer, in order of start time, no gaps.
+    /// Remove pauses, and let what's on top take turns with the others.
     pub fn line_up(&mut self) {
         self.clips.sort_by(|a, b| a.start.total_cmp(&b.start).then(b.layer.cmp(&a.layer)));
-        self.layers = LAYERS;
-        self.arrange();
-    }
-
-    /// Give the messages their times from the order they're in.
-    fn arrange(&mut self) {
         let mut at = 0.0;
         for c in &mut self.clips {
-            (c.layer, c.start) = (0, at);
+            (c.layer, c.start) = (0, round(at));
             at = c.end();
         }
-        if !self.clips.is_empty() {
-            self.length = at.max(MIN_LENGTH);
-        }
+        self.length = at.max(MIN_LENGTH);
+        self.tidy_layers();
     }
 
-    pub fn index(&self, id: u64) -> Option<usize> {
-        self.clips.iter().position(|c| c.id == id)
+    /// The message that shows at `t`: the highest one with something to say.
+    pub fn shown_at(&self, t: f64) -> Option<&Clip> {
+        let mut clips: Vec<_> = self.clips.iter().filter(|c| t >= c.start && t < c.end()).collect();
+        clips.sort_by_key(|c| std::cmp::Reverse(c.layer));
+        clips.into_iter().find(|c| !template::render(&c.text).trim().is_empty())
     }
+}
 
-    /// Add a message to the list at `index`, or at the end when that's past it.
-    pub fn list_add(&mut self, index: usize, duration: f64, text: String) -> u64 {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.clips.insert(index.min(self.clips.len()), Clip { id, layer: 0, start: 0.0, duration, text });
-        self.arrange();
-        id
-    }
-
-    /// Swap a message with the one before or after it.
-    pub fn list_move(&mut self, id: u64, down: bool) {
-        let Some(from) = self.index(id) else { return };
-        let to = if down { Some(from + 1) } else { from.checked_sub(1) };
-        if let Some(to) = to.filter(|&to| to < self.clips.len()) {
-            self.clips.swap(from, to);
-            self.arrange();
-        }
-    }
-
-    pub fn list_set_duration(&mut self, id: u64, duration: f64) {
-        if let Some(c) = self.get_mut(id) {
-            c.duration = duration.max(MIN_CLIP);
-            self.arrange();
-        }
-    }
-
-    pub fn list_remove(&mut self, id: u64) {
-        self.remove(id);
-        self.arrange();
-    }
+/// To a thousandth of a second, so adding up doesn't leave tiny gaps.
+fn round(seconds: f64) -> f64 {
+    (seconds * 1000.0).round() / 1000.0
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -288,10 +456,13 @@ pub struct Settings {
     heart_rate: bool,
     /// Look for a new version on start and once a day.
     pub check_updates: bool,
-    /// Show the timeline instead of the list of messages.
+    /// Show the messages by their times instead of their order.
     pub timeline: bool,
-    /// The last version of the welcome tour that was finished or skipped.
+    pub look: crate::theme::Look,
+    /// Above 0 once the app has been used. It's what older versions keep about their welcome tour.
     pub tour_seen: u32,
+    /// Whether the steps to turn on OSC were shown, or aren't needed. `None` in files from before they existed.
+    pub osc_shown: Option<bool>,
     /// The version that ran last, to tell what's new after an update. Empty in files from before this was kept.
     pub version_seen: String,
 }
@@ -316,7 +487,9 @@ impl Default for Settings {
             heart_rate: true,
             check_updates: true,
             timeline: false,
+            look: Default::default(),
             tour_seen: 0,
+            osc_shown: None,
             version_seen: String::new(),
         }
     }
@@ -370,12 +543,6 @@ impl Settings {
             _ => in_messages.contains(s),
         };
         self.uses = Some(Source::ALL.into_iter().filter(used).collect());
-    }
-
-    /// Put the address and timing back to what works for almost everyone.
-    pub fn reset_connection(&mut self) {
-        let Self { host, port, min_interval, keepalive, .. } = Self::default();
-        *self = Self { host, port, min_interval, keepalive, ..self.clone() };
     }
 }
 
@@ -470,24 +637,6 @@ mod tests {
     }
 
     #[test]
-    fn new_clips_find_room() {
-        let mut p = proj();
-        let spot = |p: &Project, id| p.get(id).map(|c| (c.start, c.duration)).unwrap();
-        // Inside "a": the gap after it.
-        let id = p.add_clip_near(0, 2.0, 10.0, "c".into());
-        assert_eq!(spot(&p, id), (5.0, 5.0));
-        // In the last gap, from where asked.
-        let id = p.add_clip_near(0, 20.0, 10.0, "d".into());
-        assert_eq!(spot(&p, id), (20.0, 10.0));
-        // Nothing free later: go back to the earlier gap.
-        let id = p.add_clip_near(0, 25.0, 5.0, "e".into());
-        assert_eq!(spot(&p, id), (15.0, 5.0));
-        // Full: the loop grows.
-        let id = p.add_clip_near(0, 0.0, 5.0, "f".into());
-        assert_eq!((spot(&p, id), p.length), ((30.0, 5.0), 35.0));
-    }
-
-    #[test]
     fn neighbour_bounds() {
         let p = proj();
         assert_eq!(p.neighbour_bounds(1), (0.0, 10.0));
@@ -513,80 +662,111 @@ mod tests {
         assert_eq!((p.get(top).unwrap().layer, p.get(top).unwrap().start), (0, 21.0));
     }
 
+    /// Each message as its text and start, and how long everything takes.
+    fn times(p: &Project) -> (Vec<(&str, f64)>, f64) {
+        (p.order().iter().map(|c| (c.text.as_str(), c.start)).collect(), p.length)
+    }
+
     #[test]
-    fn any_number_of_layers() {
+    fn layers_come_and_go_with_their_messages() {
         let mut p = proj();
-        for _ in 0..3 {
-            p.add_layer();
-        }
-        assert_eq!(p.layer_count(), 5);
-        p.add_clip(4, 0.0, 5.0, "top".into());
+        let top = p.add_clip(4, 0.0, 5.0, "top".into());
         p.add_clip(2, 0.0, 5.0, "middle".into());
         assert_eq!(p.texts_at(1.0), ["top", "middle", "a"]);
-
-        // Ones with messages stay.
-        p.remove_layer(2);
-        assert_eq!(p.layer_count(), 5);
-        p.remove_layer(3);
-        p.remove_layer(1);
-        assert_eq!((p.layer_count(), p.texts_at(1.0)), (3, vec!["top".into(), "middle".into(), "a".into()]));
-
-        let mut one = Project { layers: 1, ..proj() };
-        one.clips.clear();
-        one.remove_layer(0);
-        assert_eq!(one.layer_count(), 1);
+        p.tidy_layers();
+        assert_eq!((p.layer_count(), p.get(top).unwrap().layer), (3, 2));
+        // Blocked by "middle" at the same time.
+        assert!(!p.change_layer(top, false));
+        assert!(p.change_layer(top, true));
+        assert_eq!(p.get(top).unwrap().layer, 2);
+        p.delete(top, true);
+        assert_eq!((p.layer_count(), p.layers), (2, 2));
+        // Nothing at the bottom keeps the others on top.
+        p.delete(1, true);
+        p.delete(2, true);
+        assert_eq!((p.layer_count(), times(&p)), (2, (vec![("middle", 0.0)], 30.0)));
     }
 
     #[test]
-    fn layers_are_saved_and_older_files_have_two() {
-        let mut p = proj();
-        p.add_layer();
-        let loaded: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
-        assert_eq!(loaded, p);
+    fn older_files_load_unchanged() {
+        let json = r#"{"length":30.0,"next_id":4,"clips":[{"id":1,"layer":0,"start":2.5,"duration":5.0,"text":"a"},
+            {"id":2,"layer":3,"start":3.0,"duration":5.0,"text":"b"}],"layers":6}"#;
+        let p: Project = serde_json::from_str(json).unwrap();
+        assert_eq!((p.layers, p.layer_count(), p.clips.len()), (6, 4, 2));
+        let again: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(again, p);
         let old: Project = serde_json::from_str(r#"{"length":5.0,"next_id":1,"clips":[]}"#).unwrap();
-        assert_eq!(old.layer_count(), 2);
+        assert_eq!(old.layers, 2);
     }
 
     #[test]
-    fn list_keeps_messages_back_to_back() {
-        let mut p = Project::default();
-        assert!(p.is_list());
-        let (hello, time) = (p.clips[0].id, p.clips[1].id);
-        let new = p.list_add(1, 5.0, "new".into());
-        let order = |p: &Project| p.clips.iter().map(|c| (c.id, c.start)).collect::<Vec<_>>();
-        assert_eq!((order(&p), p.length), (vec![(hello, 0.0), (new, 10.0), (time, 15.0)], 25.0));
-        p.list_move(new, false);
-        assert_eq!(order(&p), [(new, 0.0), (hello, 5.0), (time, 15.0)]);
-        // Already at the ends.
-        p.list_move(new, false);
-        p.list_move(time, true);
-        assert_eq!(order(&p), [(new, 0.0), (hello, 5.0), (time, 15.0)]);
-        p.list_set_duration(hello, 2.5);
-        p.list_remove(new);
-        assert_eq!((order(&p), p.length), (vec![(hello, 0.0), (time, 2.5)], 12.5));
-        p.list_remove(hello);
-        // A loop can't be as short as the shortest message.
-        p.list_set_duration(time, 0.0);
+    fn messages_follow_each_other() {
+        // "a" from 0 to 5, a pause, "b" from 10 to 15, and a pause until 30.
+        let mut p = proj();
+        assert!(!p.is_plain());
+        assert_eq!((p.pause_before(2), p.end_pause()), (5.0, 15.0));
+        p.set_duration(1, 7.0);
+        assert_eq!(times(&p), (vec![("a", 0.0), ("b", 12.0)], 32.0));
+        p.set_pause_before(2, 1.5);
+        assert_eq!(times(&p), (vec![("a", 0.0), ("b", 8.5)], 28.5));
+        // A pause moves along with the message after it.
+        p.move_by_one(2, false);
+        assert_eq!(times(&p), (vec![("b", 1.5), ("a", 6.5)], 28.5));
+        p.move_by_one(2, false);
+        p.move_before(2, None);
+        assert_eq!(times(&p), (vec![("a", 0.0), ("b", 8.5)], 28.5));
+        p.move_before(2, Some(1));
+        p.append(4.0, "c".into());
+        assert_eq!(times(&p), (vec![("b", 1.5), ("a", 6.5), ("c", 13.5)], 17.5));
+        let copy = p.duplicate(1).unwrap();
+        assert_eq!(times(&p), (vec![("b", 1.5), ("a", 6.5), ("a", 13.5), ("c", 20.5)], 24.5));
+        p.delete(copy, false);
+        p.delete(2, false);
+        assert_eq!(times(&p), (vec![("a", 0.0), ("c", 7.0)], 11.0));
+        assert!(p.is_plain());
+        p.delete(1, true);
+        assert_eq!(times(&p), (vec![("c", 7.0)], 11.0));
+        p.delete(3, false);
+        assert_eq!(times(&p), (vec![], MIN_LENGTH));
+        assert!(p.is_plain());
+        p.append(0.0, "d".into());
+        p.set_duration(5, 0.0);
         assert_eq!((p.clips[0].duration, p.length), (MIN_CLIP, MIN_LENGTH));
-        assert!(p.is_list());
-        p.list_remove(time);
-        assert!(p.is_list());
     }
 
     #[test]
-    fn only_lines_up_when_asked() {
-        // A gap, a used top layer, or a pause at the end need the timeline.
-        assert!(!proj().is_list());
-        let mut layered = Project::default();
-        layered.add_clip(1, 0.0, 5.0, "top".into());
-        assert!(!layered.is_list());
-        let longer = Project { length: 25.0, ..Project::default() };
-        assert!(!longer.is_list());
+    fn messages_go_on_top_and_back() {
+        let mut p = Project { length: 10.0, clips: vec![], next_id: 1, layers: LAYERS };
+        let (a, b) = (p.append(5.0, "a".into()), p.append(5.0, "b".into()));
+        p.put_on_top(b, 2.0);
+        assert_eq!((times(&p), p.on_top().len()), ((vec![("a", 0.0), ("b", 2.0)], 7.0), 1));
+        // Changing what's below doesn't move it, nor cut the time it needs.
+        p.set_duration(a, 3.0);
+        assert_eq!(times(&p), (vec![("a", 0.0), ("b", 2.0)], 7.0));
+        let copy = p.duplicate(b).unwrap();
+        assert_eq!((p.get(copy).unwrap().start, p.get(copy).unwrap().layer, p.length), (7.0, 1, 12.0));
+        // Not into the copy.
+        p.set_duration(b, 60.0);
+        assert_eq!(p.get(b).unwrap().duration, 5.0);
+        p.put_on_top(copy, 4.0);
+        assert_eq!(p.get(copy).unwrap().layer, 2);
+        p.put_in_order(b);
+        assert_eq!((p.get(b).unwrap().layer, p.get(b).unwrap().start, p.get(copy).unwrap().layer), (0, 3.0, 1));
+        p.nudge(copy, -100.0);
+        assert_eq!(p.get(copy).unwrap().start, 0.0);
+        p.line_up();
+        assert!(p.is_plain());
+        assert_eq!(p.clips.len(), 3);
+    }
 
-        layered.line_up();
-        assert!(layered.is_list());
-        let texts: Vec<_> = layered.clips.iter().map(|c| c.text.as_str()).collect();
-        assert_eq!((texts, layered.length), (vec!["top", "Hello!", "It's {{Time}} for me"], 25.0));
+    #[test]
+    fn shows_the_highest_message_with_something_to_say() {
+        let mut p = proj();
+        let top = p.add_clip(1, 0.0, 3.0, "[[{{Heartbeat}}]]".into());
+        assert_eq!(p.shown_at(1.0).map(|c| c.id), Some(1));
+        p.get_mut(top).unwrap().text = "top".into();
+        assert_eq!(p.shown_at(1.0).map(|c| c.id), Some(top));
+        assert!(p.shown_at(7.0).is_none());
     }
 
     #[test]

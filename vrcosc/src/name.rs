@@ -52,22 +52,29 @@ mod platform {
     use std::io;
 
     pub fn update_install(exe: &Path) -> io::Result<()> {
-        let Some(entry) = dirs::data_dir().map(|d| d.join("applications/vrcosc.desktop")) else { return Ok(()) };
-        update_entry(&entry, exe)
+        let Some(data) = dirs::data_dir() else { return Ok(()) };
+        update_entry(&data.join("applications/vrcosc.desktop"), &data.join("icons/hicolor/256x256/apps"), exe)
     }
 
-    pub(super) fn update_entry(entry: &Path, exe: &Path) -> io::Result<()> {
+    pub(super) fn update_entry(entry: &Path, icons: &Path, exe: &Path) -> io::Result<()> {
         let text = match std::fs::read_to_string(entry) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
             text => text?,
         };
         let ours = format!("Exec=\"{}\"", exe.display());
-        if !text.lines().any(|l| l == ours) || !text.lines().any(|l| l == "Name=vrcosc") {
+        let has_icon = text.lines().any(|l| l.starts_with("Icon="));
+        if !text.lines().any(|l| l == ours) || has_icon && !text.lines().any(|l| l == "Name=vrcosc") {
             return Ok(());
         }
-        let lines = text.lines().map(|l| if l == "Name=vrcosc" { "Name=Blurb" } else { l });
+        let mut lines: Vec<_> = text.lines().map(|l| if l == "Name=vrcosc" { "Name=Blurb" } else { l }).collect();
+        if !has_icon {
+            std::fs::create_dir_all(icons)?;
+            std::fs::write(icons.join("vrcosc.png"), include_bytes!("../../packaging/icons/png/linux/icon-256.png"))?;
+            let after = lines.iter().position(|&l| l == ours).map_or(lines.len(), |i| i + 1);
+            lines.insert(after, "Icon=vrcosc");
+        }
         let new = entry.with_extension("desktop.new");
-        std::fs::write(&new, lines.map(|l| format!("{l}\n")).collect::<String>())?;
+        std::fs::write(&new, lines.iter().map(|l| format!("{l}\n")).collect::<String>())?;
         std::fs::rename(&new, entry)
     }
 }
@@ -172,18 +179,20 @@ mod tests {
     #[test]
     fn renames_the_menu_entry() {
         let dir = temp("entry");
-        let (entry, exe) = (dir.join("vrcosc.desktop"), Path::new("/home/me/.local/bin/vrcosc"));
-        platform::update_entry(&entry, exe).unwrap();
+        let (icons, entry, exe) = (dir.join("icons"), dir.join("vrcosc.desktop"), Path::new("/home/me/.local/bin/vrcosc"));
+        platform::update_entry(&entry, &icons, exe).unwrap();
         assert!(!entry.exists());
 
         let old = "[Desktop Entry]\nName=vrcosc\nExec=\"/home/me/.local/bin/vrcosc\"\nStartupWMClass=vrcosc\n";
         std::fs::write(&entry, old).unwrap();
         // Not for a copy somewhere else.
-        platform::update_entry(&entry, Path::new("/tmp/vrcosc")).unwrap();
+        platform::update_entry(&entry, &icons, Path::new("/tmp/vrcosc")).unwrap();
         assert_eq!(std::fs::read_to_string(&entry).unwrap(), old);
+        let new = old.replace("Name=vrcosc", "Name=Blurb").replace("StartupWM", "Icon=vrcosc\nStartupWM");
         for _ in 0..2 {
-            platform::update_entry(&entry, exe).unwrap();
-            assert_eq!(std::fs::read_to_string(&entry).unwrap(), old.replace("Name=vrcosc", "Name=Blurb"));
+            platform::update_entry(&entry, &icons, exe).unwrap();
+            assert_eq!(std::fs::read_to_string(&entry).unwrap(), new);
+            assert!(icons.join("vrcosc.png").exists());
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }
