@@ -11,6 +11,19 @@ pub struct Notes {
 /// Newest first. Every release needs an entry, in words that make sense to someone who only uses the app.
 const NOTES: &[Notes] = &[
     Notes {
+        version: Version::new(0, 5, 0),
+        changes: &[
+            "vrcosc is now called Blurb and has a new icon.",
+            "New window: click the bubble to edit a message. All messages are in a strip below it.",
+            "Insert: live info, emoji and new lines in one list with a search (Ctrl+K)",
+            "Order and Timing: play messages one after another, or at exact times with overlaps",
+            "Timing: any number of layers",
+            "Headset: your own text for charging and not charging",
+            "Light and dark theme under Settings, Help",
+            "Spotify extension: new popup. Blurb doesn’t update the extension. The new version is under Releases on GitHub.",
+        ],
+    },
+    Notes {
         version: Version::new(0, 4, 1),
         changes: &[
             "Headset: charging status",
