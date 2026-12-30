@@ -1,190 +1,294 @@
-//! Colours, fonts and widget style. The ground colours come from Unity's default skybox, the sky
-//! over every empty VRChat world; each data source has one colour everywhere it appears.
+//! Colours, fonts and widget style, in a light and a dark theme. Pink fills are for live info alone, and the main button.
 
-use crate::template::Source;
 use eframe::egui::{
-    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Stroke, TextStyle, Vec2,
+    self, Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin, Shadow, Stroke, TextStyle,
+    Theme, ThemePreference, Vec2, Visuals,
 };
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-pub const GROUND: Color32 = Color32::from_rgb(0x24, 0x22, 0x20);
-/// Recessed areas: the timeline track and text boxes.
-pub const WELL: Color32 = Color32::from_rgb(0x19, 0x18, 0x17);
-pub const RAISED: Color32 = Color32::from_rgb(0x38, 0x35, 0x31);
-pub const RAISED_HOVER: Color32 = Color32::from_rgb(0x47, 0x43, 0x3E);
-pub const LINE: Color32 = Color32::from_rgb(0x3E, 0x3A, 0x36);
-pub const TEXT: Color32 = Color32::from_rgb(0xEC, 0xE7, 0xE0);
-pub const MUTED: Color32 = Color32::from_rgb(0xAD, 0xA5, 0x9B);
-pub const SKY: Color32 = Color32::from_rgb(0x8F, 0xBC, 0xE6);
-pub const WARN: Color32 = Color32::from_rgb(0xF0, 0xA8, 0x58);
-pub const OK: Color32 = Color32::from_rgb(0x8F, 0xCB, 0x8B);
-/// VRChat's own bubble.
-pub const BUBBLE: Color32 = Color32::from_rgb(0x1B, 0x1C, 0x1F);
+pub struct Palette {
+    pub ground: Color32,
+    /// Popups, cards and the bubble.
+    pub surface: Color32,
+    /// Recessed: behind the bubble, the timeline and text fields.
+    pub well: Color32,
+    pub control: Color32,
+    /// Controls on `well`.
+    pub raised: Color32,
+    pub line: Color32,
+    pub edge: Color32,
+    pub ink: Color32,
+    pub muted: Color32,
+    pub accent: Color32,
+    pub on_accent: Color32,
+    /// Links and the text cursor.
+    pub accent_line: Color32,
+    /// Behind live info.
+    pub accent_tint: Color32,
+    /// Around what's picked, and where things are: the playhead, progress and drop marks.
+    pub picked: Color32,
+    pub problem: Color32,
+    pub hover: Color32,
+    pub control_hover: Color32,
+    pub press: Color32,
+    pub accent_hover: Color32,
+    pub accent_press: Color32,
+    pub shadow: Color32,
+}
 
-pub const RADIUS: u8 = 5;
+const LIGHT: Palette = Palette {
+    ground: Color32::from_rgb(0xFB, 0xEF, 0xF3),
+    surface: Color32::from_rgb(0xFF, 0xFC, 0xFD),
+    well: Color32::from_rgb(0xF9, 0xE0, 0xE8),
+    control: Color32::from_rgb(0xF2, 0xDA, 0xE2),
+    raised: Color32::from_rgb(0xFF, 0xFC, 0xFD),
+    line: Color32::from_rgb(0xF0, 0xD9, 0xE1),
+    edge: Color32::from_rgb(0xDF, 0xBB, 0xC7),
+    ink: Color32::from_rgb(0x3B, 0x2D, 0x33),
+    muted: Color32::from_rgb(0x70, 0x5A, 0x62),
+    accent: Color32::from_rgb(0xFF, 0x5C, 0x8D),
+    on_accent: Color32::from_rgb(0x3A, 0x15, 0x22),
+    accent_line: Color32::from_rgb(0xB0, 0x2E, 0x5C),
+    accent_tint: Color32::from_rgb(0xFF, 0xC4, 0xD5),
+    picked: Color32::from_rgb(0xE5, 0x48, 0x7B),
+    problem: Color32::from_rgb(0x7A, 0x52, 0x00),
+    hover: Color32::from_rgb(0xF8, 0xE9, 0xEE),
+    control_hover: Color32::from_rgb(0xEB, 0xCD, 0xD8),
+    press: Color32::from_rgb(0xE5, 0xC6, 0xD1),
+    accent_hover: Color32::from_rgb(0xFF, 0x7D, 0xA4),
+    accent_press: Color32::from_rgb(0xF0, 0x48, 0x7B),
+    shadow: Color32::from_black_alpha(36),
+};
 
-pub fn source(s: Source) -> Color32 {
-    match s {
-        Source::Time => Color32::from_rgb(0xE6, 0xC7, 0x7C),
-        Source::Weather => SKY,
-        Source::Music => OK,
-        Source::Heart => Color32::from_rgb(0xF2, 0x8F, 0x86),
-        Source::Trackers => Color32::from_rgb(0xD0, 0xA8, 0xDC),
-        Source::Headset => Color32::from_rgb(0xA9, 0xB0, 0xF0),
-        Source::Computer => Color32::from_rgb(0x7F, 0xCB, 0xC4),
-        Source::Custom(_) => Color32::from_rgb(0xEC, 0x9F, 0xC6),
+const DARK: Palette = Palette {
+    ground: Color32::from_rgb(0x2A, 0x20, 0x24),
+    surface: Color32::from_rgb(0x35, 0x2A, 0x2E),
+    well: Color32::from_rgb(0x22, 0x1A, 0x1D),
+    control: Color32::from_rgb(0x46, 0x37, 0x3D),
+    raised: Color32::from_rgb(0x5A, 0x48, 0x51),
+    line: Color32::from_rgb(0x43, 0x35, 0x3B),
+    edge: Color32::from_rgb(0x66, 0x51, 0x5A),
+    ink: Color32::from_rgb(0xEB, 0xE1, 0xE4),
+    muted: Color32::from_rgb(0xBF, 0xAA, 0xB2),
+    accent: Color32::from_rgb(0xFF, 0x5C, 0x8D),
+    on_accent: Color32::from_rgb(0x3A, 0x15, 0x22),
+    accent_line: Color32::from_rgb(0xF7, 0x9A, 0xB5),
+    accent_tint: Color32::from_rgb(0x6A, 0x3A, 0x4E),
+    picked: Color32::from_rgb(0xE8, 0x62, 0x8C),
+    problem: Color32::from_rgb(0xEB, 0xC0, 0x63),
+    hover: Color32::from_rgb(0x3E, 0x31, 0x36),
+    control_hover: Color32::from_rgb(0x52, 0x41, 0x4A),
+    press: Color32::from_rgb(0x5E, 0x4A, 0x54),
+    accent_hover: Color32::from_rgb(0xFF, 0x7D, 0xA4),
+    accent_press: Color32::from_rgb(0xF0, 0x48, 0x7B),
+    shadow: Color32::from_black_alpha(102),
+};
+
+pub const RADIUS: u8 = 6;
+/// For the message bubble alone.
+pub const RADIUS_BUBBLE: u8 = 12;
+pub const CONTROL: f32 = 32.0;
+/// Focus, the bubble and what's picked.
+pub const OUTLINE: f32 = 2.0;
+/// Seconds: buttons and switches, then the bubble.
+pub const FEEDBACK: f32 = 0.12;
+pub const CHANGE: f32 = 0.2;
+
+/// The colours of the current theme.
+pub fn palette(ctx: &Context) -> &'static Palette {
+    of(ctx.theme())
+}
+
+fn of(theme: Theme) -> &'static Palette {
+    match theme {
+        Theme::Light => &LIGHT,
+        Theme::Dark => &DARK,
     }
 }
 
-pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    a.lerp_to_gamma(b, t)
+/// The colours inside the solid bubble: those of the other theme.
+pub fn inside_solid(ctx: &Context) -> &'static Palette {
+    match ctx.theme() {
+        Theme::Light => &DARK,
+        Theme::Dark => &LIGHT,
+    }
 }
 
-pub fn medium(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name("medium".into()))
+/// What the user picked. Not every desktop tells which theme it uses, so it can be set too.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+pub enum Look {
+    #[default]
+    System,
+    Light,
+    Dark,
 }
 
-pub fn install(ctx: &egui::Context) {
+impl Look {
+    pub const ALL: [(Self, &str); 3] = [(Self::System, "System"), (Self::Light, "Light"), (Self::Dark, "Dark")];
+
+    pub fn apply(self, ctx: &Context) {
+        let theme = match self {
+            Self::System => ThemePreference::System,
+            Self::Light => ThemePreference::Light,
+            Self::Dark => ThemePreference::Dark,
+        };
+        if ctx.options(|o| o.theme_preference) != theme {
+            ctx.set_theme(theme);
+        }
+    }
+}
+
+pub fn semibold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("semibold".into()))
+}
+
+/// For what people write, and what it shows.
+pub fn message(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("message".into()))
+}
+
+/// A font with one blank character that's as wide as the font is large. It keeps room for live info in a message.
+pub fn blank(width: f32) -> FontId {
+    FontId::new(width, FontFamily::Name("blank".into()))
+}
+
+/// The one character in [`blank`].
+pub const BLANK: char = '\u{E000}';
+
+/// Buttons on `well` stand out from it.
+pub fn on_well(ui: &mut egui::Ui) {
+    let p = palette(ui.ctx());
+    let w = &mut ui.visuals_mut().widgets;
+    for (w, fill) in [(&mut w.inactive, p.raised), (&mut w.hovered, p.control)] {
+        (w.bg_fill, w.weak_bg_fill) = (fill, fill);
+    }
+}
+
+pub fn popup_frame(ctx: &Context, padding: i8) -> Frame {
+    let p = palette(ctx);
+    Frame::new()
+        .fill(p.surface)
+        .stroke(Stroke::new(1.0, p.line))
+        .corner_radius(RADIUS)
+        .shadow(shadow(p))
+        .inner_margin(Margin::same(padding))
+}
+
+fn shadow(p: &Palette) -> Shadow {
+    Shadow { offset: [0, 4], blur: 16, spread: 0, color: p.shadow }
+}
+
+fn fonts() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
-    let regular = FontData::from_static(include_bytes!("../fonts/NotoSans-Regular.ttf"));
-    let medium = FontData::from_static(include_bytes!("../fonts/NotoSans-Medium.ttf"));
-    fonts.font_data.insert("noto".into(), Arc::new(regular));
-    fonts.font_data.insert("noto-medium".into(), Arc::new(medium));
-    // egui's own fonts stay behind these for symbols and emoji.
-    let fallback = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
-    let with = |name: &str| std::iter::once(name.to_owned()).chain(fallback.iter().cloned()).collect::<Vec<_>>();
-    fonts.families.insert(FontFamily::Name("medium".into()), with("noto-medium"));
-    fonts.families.insert(FontFamily::Proportional, with("noto"));
-    ctx.set_fonts(fonts);
-
-    ctx.set_theme(egui::Theme::Dark);
-    ctx.all_styles_mut(|style| {
-        style.text_styles = [
-            (TextStyle::Small, FontId::proportional(12.0)),
-            (TextStyle::Body, FontId::proportional(14.0)),
-            (TextStyle::Button, FontId::proportional(14.0)),
-            (TextStyle::Heading, self::medium(16.0)),
-            (TextStyle::Monospace, FontId::monospace(13.0)),
-        ]
-        .into();
-        style.spacing.item_spacing = Vec2::new(8.0, 6.0);
-        style.spacing.button_padding = Vec2::new(10.0, 4.0);
-        style.spacing.interact_size = Vec2::new(40.0, 26.0);
-        style.spacing.menu_margin = Margin::same(14);
-
-        let v = &mut style.visuals;
-        v.panel_fill = GROUND;
-        v.window_fill = GROUND;
-        v.window_stroke = Stroke::new(1.0, RAISED_HOVER);
-        v.extreme_bg_color = WELL;
-        v.faint_bg_color = RAISED;
-        v.weak_text_color = Some(MUTED);
-        v.warn_fg_color = WARN;
-        v.hyperlink_color = SKY;
-        v.selection.bg_fill = Color32::from_rgb(0x3B, 0x5F, 0x80);
-        v.selection.stroke = Stroke::new(1.0, SKY);
-        v.text_cursor.stroke = Stroke::new(2.0, SKY);
-
-        let w = &mut v.widgets;
-        for (state, fill, stroke, text) in [
-            (&mut w.noninteractive, GROUND, LINE, TEXT),
-            (&mut w.inactive, RAISED, Color32::TRANSPARENT, TEXT),
-            (&mut w.hovered, RAISED_HOVER, Color32::TRANSPARENT, Color32::WHITE),
-            (&mut w.active, LINE, SKY, Color32::WHITE),
-            (&mut w.open, RAISED_HOVER, Color32::TRANSPARENT, Color32::WHITE),
-        ] {
-            state.bg_fill = fill;
-            state.weak_bg_fill = fill;
-            state.bg_stroke = Stroke::new(1.0, stroke);
-            state.fg_stroke = Stroke::new(1.0, text);
-            state.corner_radius = CornerRadius::same(RADIUS);
-            state.expansion = 0.0;
-        }
-    });
-}
-
-/// A switch with a label after it. Clicking either one flips it.
-pub struct Switch<'a> {
-    on: &'a mut bool,
-    label: egui::WidgetText,
-    /// What screen readers say, when there's no label to read.
-    name: String,
-}
-
-impl<'a> Switch<'a> {
-    pub fn new(on: &'a mut bool, label: impl Into<egui::WidgetText>) -> Self {
-        let label = label.into();
-        Self { on, name: label.text().to_owned(), label }
+    let own: [(&str, &'static [u8]); 4] = [
+        ("commissioner", include_bytes!("../fonts/Commissioner-Regular.ttf")),
+        ("commissioner-semibold", include_bytes!("../fonts/Commissioner-SemiBold.ttf")),
+        ("noto", include_bytes!("../fonts/NotoSans-Regular.ttf")),
+        ("blank", include_bytes!("../fonts/Piece.ttf")),
+    ];
+    for (name, data) in own {
+        fonts.font_data.insert(name.into(), Arc::new(FontData::from_static(data)));
     }
-
-    /// Without a visible label, for when it's right next to what it's about.
-    pub fn bare(on: &'a mut bool, name: &str) -> Self {
-        Self { on, label: "".into(), name: name.to_owned() }
-    }
+    // Emoji come from the system, in colour. egui's own have no colours, and would be found first.
+    let symbols = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).chain(["Hack".to_owned()]).collect::<Vec<_>>();
+    fonts.families.insert(FontFamily::Proportional, symbols(&["commissioner", "noto"]));
+    fonts.families.insert(FontFamily::Name("semibold".into()), symbols(&["commissioner-semibold", "noto"]));
+    fonts.families.insert(FontFamily::Name("message".into()), symbols(&["noto"]));
+    fonts.families.insert(FontFamily::Name("blank".into()), vec!["blank".into()]);
+    fonts
 }
 
-impl egui::Widget for Switch<'_> {
-    fn ui(self, ui: &mut egui::Ui) -> egui::Response {
-        const TRACK: Vec2 = Vec2::new(32.0, 18.0);
-        const GAP: f32 = 10.0;
-        let room = (ui.available_width() - TRACK.x - GAP).max(20.0);
-        let label = (!self.label.is_empty()).then(|| self.label.into_galley(ui, None, room, TextStyle::Body));
-        let text = label.as_ref().map_or(Vec2::ZERO, |l| l.size() + Vec2::new(GAP, 0.0));
-        let size = Vec2::new(TRACK.x + text.x, TRACK.y.max(text.y).max(ui.spacing().interact_size.y));
-        let (rect, mut response) = ui.allocate_exact_size(size, egui::Sense::click());
-        if response.clicked() {
-            *self.on = !*self.on;
-            response.mark_changed();
-        }
-        let on = *self.on;
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), on, &self.name));
+pub fn install(ctx: &Context) {
+    ctx.set_fonts(fonts());
+    for theme in [Theme::Light, Theme::Dark] {
+        ctx.style_mut_of(theme, |style| {
+            let p = of(theme);
+            style.text_styles = [
+                (TextStyle::Small, FontId::proportional(13.0)),
+                (TextStyle::Body, FontId::proportional(15.0)),
+                (TextStyle::Button, FontId::proportional(15.0)),
+                (TextStyle::Heading, semibold(16.0)),
+                (TextStyle::Monospace, FontId::monospace(13.0)),
+            ]
+            .into();
+            style.animation_time = FEEDBACK;
+            style.interaction.tooltip_delay = 0.5;
+            style.interaction.selectable_labels = false;
+            style.spacing.item_spacing = Vec2::splat(8.0);
+            style.spacing.button_padding = Vec2::new(12.0, 6.0);
+            style.spacing.interact_size = Vec2::new(CONTROL, CONTROL);
+            style.spacing.menu_margin = Margin::symmetric(10, 6);
+            style.spacing.tooltip_width = 260.0;
+            style.spacing.scroll = egui::style::ScrollStyle::floating();
+            style.spacing.scroll.floating_width = 6.0;
+            style.spacing.scroll.bar_width = 10.0;
 
-        let slide = ui.ctx().animate_bool_responsive(response.id, on);
-        let hovered = response.hovered();
-        let off = if hovered { mix(RAISED_HOVER, MUTED, 0.3) } else { RAISED_HOVER };
-        let track = egui::Align2::LEFT_CENTER.anchor_size(rect.left_center(), TRACK);
-        let radius = TRACK.y / 2.0;
-        let painter = ui.painter();
-        painter.rect_filled(track, radius, mix(off, if hovered { mix(SKY, Color32::WHITE, 0.2) } else { SKY }, slide));
-        let x = egui::lerp(track.min.x + radius..=track.max.x - radius, slide);
-        painter.circle_filled(egui::pos2(x, track.center().y), radius - 3.0, mix(TEXT, WELL, slide));
-        if response.has_focus() {
-            painter.rect_stroke(track.expand(2.0), radius + 2.0, Stroke::new(1.5, TEXT), egui::StrokeKind::Outside);
-        }
-        if let Some(label) = label {
-            let at = egui::pos2(track.max.x + GAP, rect.center().y - label.size().y / 2.0);
-            painter.galley(at, label, TEXT);
-        }
-        response
+            let v: &mut Visuals = &mut style.visuals;
+            v.panel_fill = p.ground;
+            v.window_fill = p.surface;
+            v.window_stroke = Stroke::new(1.0, p.line);
+            v.window_corner_radius = CornerRadius::same(RADIUS);
+            v.menu_corner_radius = CornerRadius::same(RADIUS);
+            v.popup_shadow = shadow(p);
+            v.window_shadow = v.popup_shadow;
+            v.extreme_bg_color = p.well;
+            v.faint_bg_color = p.hover;
+            v.weak_text_color = Some(p.muted);
+            v.warn_fg_color = p.problem;
+            v.hyperlink_color = p.accent_line;
+            v.selection.bg_fill = p.accent_tint;
+            v.selection.stroke = Stroke::new(OUTLINE, p.ink);
+            v.text_cursor.stroke = Stroke::new(2.0, p.accent_line);
+            v.disabled_alpha = 0.45;
+            // Controls have a fill and no edge.
+            for (w, fill, stroke) in [
+                (&mut v.widgets.noninteractive, p.ground, Stroke::new(1.0, p.line)),
+                (&mut v.widgets.inactive, p.control, Stroke::NONE),
+                (&mut v.widgets.hovered, p.control_hover, Stroke::NONE),
+                (&mut v.widgets.active, p.press, Stroke::NONE),
+                (&mut v.widgets.open, p.press, Stroke::NONE),
+            ] {
+                (w.bg_fill, w.weak_bg_fill) = (fill, fill);
+                w.bg_stroke = stroke;
+                w.fg_stroke = Stroke::new(1.0, p.ink);
+                w.corner_radius = CornerRadius::same(RADIUS);
+                w.expansion = 0.0;
+            }
+        });
     }
 }
 
-/// A flat, full-width menu line. Closes the menu when clicked.
-pub fn menu_item(ui: &mut egui::Ui, enabled: bool, label: &str, shortcut: &str) -> bool {
-    let button = egui::Button::new(label).shortcut_text(shortcut).frame_when_inactive(false);
-    let clicked = ui.add_enabled(enabled, button).clicked();
-    if clicked {
-        ui.close();
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WCAG contrast.
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let light = |c: Color32| {
+            let part = |v: u8| {
+                let v = f32::from(v) / 255.0;
+                if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * part(c.r()) + 0.7152 * part(c.g()) + 0.0722 * part(c.b())
+        };
+        let (a, b) = (light(a), light(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
-    clicked
-}
 
-/// Wrapped text for menus, whose own layout would stretch every line to the full width.
-pub fn paragraph(ui: &mut egui::Ui, text: egui::RichText) {
-    ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| ui.add(egui::Label::new(text).wrap()));
-}
-
-/// A field for a number of seconds, without needless zeros.
-pub fn seconds(value: &mut f64) -> egui::DragValue<'_> {
-    let short = |n: f64, _| ((n * 100.0).round() / 100.0).to_string();
-    egui::DragValue::new(value).max_decimals(2).custom_formatter(short).suffix(" seconds")
-}
-
-/// Popup settings shared by all menus: they hold fields, so only clicks outside close them.
-pub fn menu(popup: egui::Popup<'_>) -> egui::Popup<'_> {
-    popup
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .layout(egui::Layout::top_down_justified(egui::Align::Min))
-        .style(egui::style::StyleModifier::default())
-        .width(270.0)
+    #[test]
+    fn text_is_readable_in_both_themes() {
+        for p in [&LIGHT, &DARK] {
+            for back in [p.ground, p.surface, p.well, p.control, p.raised, p.hover] {
+                assert!(contrast(p.ink, back) >= 4.5);
+            }
+            for back in [p.ground, p.surface, p.well, p.control, p.hover] {
+                assert!(contrast(p.muted, back) >= 4.5);
+            }
+            for back in [p.ground, p.surface, p.well] {
+                assert!(contrast(p.accent_line, back) >= 4.5 && contrast(p.problem, back) >= 4.5);
+            }
+            assert!(contrast(p.on_accent, p.accent) >= 4.5 && contrast(p.ink, p.accent_tint) >= 4.5);
+        }
+    }
 }

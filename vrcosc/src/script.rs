@@ -218,7 +218,7 @@ impl Web {
             .http_status_as_error(false)
             // Followed below, as each step has to be an allowed host.
             .max_redirects(0)
-            .user_agent(concat!("vrcosc/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("blurb/", env!("CARGO_PKG_VERSION")))
             .build()
             .into();
         let mut uri = self.check(&url)?;

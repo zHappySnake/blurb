@@ -1,0 +1,63 @@
+/* The colours and measurements are the app's. See ../vrcosc/src/theme.rs. */
+@font-face { font-family: Commissioner; src: url(fonts/Commissioner-Regular.ttf); font-weight: 400; }
+@font-face { font-family: Commissioner; src: url(fonts/Commissioner-SemiBold.ttf); font-weight: 600; }
+
+:root {
+  color-scheme: light dark;
+  --ground: #fbeff3; --surface: #fffcfd; --well: #f9e0e8; --control: #f2dae2; --line: #f0d9e1; --edge: #dfbbc7;
+  --ink: #3b2d33; --muted: #705a62; --accent: #ff5c8d; --on-accent: #3a1522; --link: #b02e5c; --picked: #e5487b;
+  --problem: #7a5200; --off: #dfbbc7; --knob: #fffcfd;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #2a2024; --surface: #352a2e; --well: #221a1d; --control: #46373d; --line: #43353b; --edge: #66515a;
+    --ink: #ebe1e4; --muted: #bfaab2; --link: #f79ab5; --picked: #e8628c; --problem: #ebc063;
+    --off: #66515a; --knob: #ebe1e4;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; width: 340px; background: var(--ground); color: var(--ink); font: 15px/20px Commissioner, system-ui, sans-serif; }
+h1, p { margin: 0; }
+h1, strong, .title { font-size: 15px; font-weight: 600; }
+.muted, p { color: var(--muted); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
+
+header { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 16px; }
+.mark { width: 19px; height: 22px; fill: var(--ink); }
+h1 { flex: 1; }
+
+.switch { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.switch input { appearance: none; width: 36px; height: 20px; margin: 0; padding: 3px; border-radius: 10px;
+                background: var(--off); cursor: pointer; transition: background .12s; }
+.switch input::before { content: ""; display: block; width: 14px; height: 14px; border-radius: 50%;
+                        background: var(--knob); transition: transform .12s; }
+.switch input:checked { background: var(--accent); }
+.switch input:checked::before { background: var(--on-accent); transform: translateX(16px); }
+.switch input:focus-visible { border-radius: 10px; }
+
+/* The song, as a message in the app. */
+.well { display: grid; place-items: center; min-height: 132px; padding: 16px; background: var(--well); }
+.song { min-width: 180px; max-width: 100%; padding: 10px 14px; border: 2px solid var(--edge); border-radius: 12px;
+        background: var(--surface); text-align: center; }
+.song > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.time { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 13px; color: var(--muted); }
+.bar { flex: 1; min-width: 90px; height: 4px; border-radius: 2px; background: var(--edge); overflow: hidden; }
+.bar div { width: 0; height: 100%; background: var(--picked); }
+
+main { display: grid; gap: 12px; padding: 16px; }
+.check { display: flex; gap: 8px; }
+.check svg { flex: none; width: 16px; height: 16px; margin-top: 2px; fill: none; stroke: var(--muted); stroke-width: 1.6;
+             stroke-linecap: round; stroke-linejoin: round; }
+.check > div { min-width: 0; overflow-wrap: anywhere; }
+.check[data-state="ok"] svg { stroke: var(--ink); }
+.check[data-state="problem"] svg { stroke: var(--problem); }
+.check[data-state="problem"] strong { color: var(--problem); }
+a { color: var(--link); text-underline-offset: 2px; }
+
+summary { cursor: pointer; }
+pre { max-height: 160px; margin: 8px 0 0; padding: 8px 10px; overflow: auto; border-radius: 6px; background: var(--well);
+      font-size: 13px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (prefers-reduced-motion: reduce) { .switch input, .switch input::before { transition: none; } }

@@ -1,11 +1,11 @@
 blank_issues_enabled: true
 contact_links:
   - name: Guide
-    url: https://github.com/zHappySnake/vrcosctextthingymabob/blob/master/vrcosc/README.md
+    url: https://github.com/zHappySnake/blurb/blob/master/vrcosc/README.md
     about: How to set up music, heart rate, trackers and everything else
   - name: Make your own extension
-    url: https://github.com/zHappySnake/vrcosctextthingymabob/blob/master/docs/extensions.md
+    url: https://github.com/zHappySnake/blurb/blob/master/docs/extensions.md
     about: Add live info yourself, without waiting for a new version
   - name: Report a security problem
-    url: https://github.com/zHappySnake/vrcosctextthingymabob/security/advisories/new
+    url: https://github.com/zHappySnake/blurb/security/advisories/new
     about: Please report these privately, not in a public issue

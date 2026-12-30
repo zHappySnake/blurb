@@ -1,123 +1,135 @@
-//! Layered timeline: drag clips to move them in time or to another layer, drag edges to resize, drag the ruler to scrub,
-//! drag the loop marker to change length, click empty space to add a clip. Clips show what they say right now.
-//! The whole loop fits the window until you zoom in with Ctrl+scroll. Layers scroll when there isn't room
-//! for all of them. Hold Shift to disable snapping.
+//! The messages by their times: drag one to move it in time or to another layer, drag its edges to resize it, drag the ruler
+//! to look around, drag the end to change when everything repeats, and click empty space to add one. Everything fits the
+//! window until you zoom in with Ctrl+scroll. Hold Shift to not snap to quarters of a second.
 
 use crate::model::{MIN_CLIP, MIN_LENGTH, Project};
-use crate::template::{self, Token};
-use crate::theme::{self, mix};
+use crate::strip::{card_id, number, said, stamp};
+use crate::theme::{self, OUTLINE, RADIUS};
+use crate::widgets;
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, CursorIcon, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
-    text::LayoutJob,
+    Align2, Color32, CornerRadius, CursorIcon, EventFilter, FontId, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui, Vec2,
+    WidgetInfo,
 };
 
 const RULER_H: f32 = 24.0;
-/// Height of one layer.
-const LAYER_H: f32 = 66.0;
-/// This many layers always get their full height, however small the window is.
-const MIN_VISIBLE: usize = 2;
-/// How close to the edge a dragged clip scrolls the layers, and how fast, in pixels per second.
+/// The row at the top that takes messages to a new layer.
+const TOP_H: f32 = 24.0;
+const LAYER_H: f32 = 48.0;
+/// How close to the edge a dragged message scrolls the layers, and how fast, in pixels per second.
 const AUTO_SCROLL_PX: f32 = 14.0;
 const AUTO_SCROLL_SPEED: f32 = 260.0;
-/// Room kept after the loop end, for its handle.
+/// Room kept after the end, for its handle.
 const END_PAD: f32 = 28.0;
-const EDGE_PX: f32 = 7.0;
+const EDGE_PX: f32 = 8.0;
 const SNAP: f64 = 0.25;
-pub const NEW_CLIP_LEN: f64 = 5.0;
+const NEW_SECONDS: f64 = 5.0;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum DragKind {
     Move { grab_offset: f64 },
     ResizeLeft,
     ResizeRight,
     Playhead,
-    LoopEnd,
+    End,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Drag {
     kind: DragKind,
     clip: Option<u64>,
 }
 
 pub struct Timeline {
-    pub px_per_sec: f32,
+    px_per_sec: f32,
     /// Horizontal scroll, in seconds.
-    pub scroll: f64,
-    pub selected: Option<u64>,
-    /// Keep the whole loop in view.
+    scroll: f64,
+    /// Keep everything in view.
     pub fit: bool,
-    /// The clip that was right-clicked last, if it wasn't empty space.
-    pub menu_clip: Option<u64>,
-    /// The layer that was right-clicked last.
-    pub menu_layer: Option<usize>,
-    /// Vertical scroll in pixels, from the top layer.
+    /// Vertical scroll in pixels, from the top row.
     layer_scroll: f32,
-    /// The selected clip whose layer was scrolled into view.
+    /// The selected message that was scrolled into view.
     revealed: Option<u64>,
     drag: Option<Drag>,
+    /// How many layers there were when the drag started. They hold still until it ends.
+    layers: usize,
 }
 
 impl Default for Timeline {
     fn default() -> Self {
-        Self { px_per_sec: 30.0, scroll: 0.0, selected: None, fit: true, menu_clip: None, menu_layer: None, layer_scroll: 0.0, revealed: None, drag: None }
+        Self { px_per_sec: 30.0, scroll: 0.0, fit: true, layer_scroll: 0.0, revealed: None, drag: None, layers: 1 }
     }
 }
 
+pub struct Look {
+    pub playhead: f64,
+    /// Whose edge is marked.
+    pub selected: Option<u64>,
+    /// The message that shows right now, while playing.
+    pub current: Option<u64>,
+    pub sending: bool,
+    pub room: f32,
+    /// A click only closes what's open.
+    pub ignore_click: bool,
+}
+
+#[derive(Default)]
 pub struct Output {
-    pub response: egui::Response,
     pub seek: Option<f64>,
-    /// A clip was added and should be written next.
-    pub added: bool,
-}
-
-/// Clips take the colour of the first live value in them; plain text is grey.
-fn clip_color(text: &str) -> Color32 {
-    let source = template::tokens(text).into_iter().find_map(|(_, t)| match t {
-        Token::Variable(s) => Some(s),
-        _ => None,
-    });
-    source.map_or(theme::RAISED_HOVER, |s| mix(theme::GROUND, theme::source(s), 0.3))
-}
-
-pub fn format_time(t: f64) -> String {
-    let t = t.max(0.0);
-    let m = (t / 60.0).floor() as u64;
-    let s = t - m as f64 * 60.0;
-    if s.fract().abs() < 1e-6 { format!("{m}:{:02}", s as u64) } else { format!("{m}:{s:04.1}") }
+    pub picked: Option<u64>,
+    /// It was added and should be written next.
+    pub added: Option<u64>,
+    /// It was right-clicked.
+    pub menu: Option<u64>,
+    /// Something started to change. Undo goes back to before it.
+    pub changing: bool,
+    #[cfg(test)]
+    height: f32,
 }
 
 impl Timeline {
-    /// Bring the top layer into view.
-    pub fn show_top_layer(&mut self) {
-        self.layer_scroll = 0.0;
+    /// Make everything larger or smaller around the middle.
+    pub fn zoom(&mut self, by: f32) {
+        self.scroll += f64::from(300.0 / self.px_per_sec) * f64::from(1.0 - 1.0 / by);
+        self.px_per_sec = (self.px_per_sec * by).min(400.0);
+        self.fit = false;
     }
 
-    /// Takes up to `room` of height, and scrolls the layers when they need more.
-    pub fn show(&mut self, ui: &mut egui::Ui, project: &mut Project, playhead: f64, room: f32) -> Output {
-        let layers = project.layer_count();
-        let layers_h = layers as f32 * LAYER_H;
-        let track_h = layers_h.min((room - RULER_H).max(MIN_VISIBLE as f32 * LAYER_H));
+    pub fn reveal(&mut self) {
+        self.revealed = None;
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, project: &mut Project, look: &Look) -> Output {
+        let p = theme::palette(ui.ctx());
+        if self.drag.is_none() {
+            self.layers = project.layer_count();
+        }
+        let layers = self.layers.max(project.layer_count());
+        let layers_h = TOP_H + layers as f32 * LAYER_H;
+        let track_h = layers_h.min((look.room - RULER_H).max(TOP_H + LAYER_H));
         let width = ui.available_width();
-        let (rect, resp) =
-            ui.allocate_exact_size(Vec2::new(width, RULER_H + track_h), Sense::click_and_drag());
-        let mut out = Output { response: resp.clone(), seek: None, added: false };
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, RULER_H + track_h), Sense::click_and_drag());
+        let mut out = Output::default();
+        #[cfg(test)]
+        {
+            out.height = rect.height();
+        }
         let ruler = Rect::from_min_size(rect.min, Vec2::new(width, RULER_H));
         let track = Rect::from_min_max(Pos2::new(rect.min.x, ruler.max.y), rect.max);
 
         let x_of = |t: f64, scroll: f64, pps: f32| rect.min.x + ((t - scroll) as f32) * pps;
         let t_of = |x: f32, scroll: f64, pps: f32| scroll + ((x - rect.min.x) / pps) as f64;
 
-        // ---- Pan & zoom ----
+        // ---- Pan and zoom ----
         let fit_pps = (width - END_PAD) / project.length as f32;
-        // The scale holds still during a drag, or the loop end would run from the pointer.
+        // The scale holds still during a drag, or the end would run from the pointer.
         if self.fit && self.drag.is_none() {
             self.px_per_sec = fit_pps;
             self.scroll = 0.0;
+        } else if self.px_per_sec < fit_pps && self.drag.is_none() {
+            self.fit = true;
         }
-        if resp.hovered() {
-            let (zoom, scroll_delta, pointer) =
-                ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta, i.pointer.hover_pos()));
+        if resp.contains_pointer() {
+            let (zoom, scroll_delta, pointer) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta, i.pointer.hover_pos()));
             if zoom != 1.0 {
                 let anchor_x = pointer.map(|p| p.x).unwrap_or(rect.center().x);
                 let anchor_t = t_of(anchor_x, self.scroll, self.px_per_sec);
@@ -136,13 +148,12 @@ impl Timeline {
         }
         let visible = (width / self.px_per_sec) as f64;
         let max_scroll = (project.length + (END_PAD / self.px_per_sec) as f64 - visible).max(0.0);
-        self.scroll = self.scroll.clamp(0.0, max_scroll);
 
         // ---- Layers ----
         if let (Some(Drag { kind: DragKind::Move { .. }, .. }), Some(p)) = (self.drag, resp.interact_pointer_pos())
             && layers_h > track_h
         {
-            // Take a dragged clip to layers that are out of view.
+            // Take a dragged message to layers that are out of view.
             let step = AUTO_SCROLL_SPEED * ui.input(|i| i.stable_dt).min(0.1);
             if p.y < track.min.y + AUTO_SCROLL_PX {
                 self.layer_scroll -= step;
@@ -151,36 +162,43 @@ impl Timeline {
                 self.layer_scroll += step;
                 ui.ctx().request_repaint();
             }
-        } else if self.drag.is_none() && self.revealed != self.selected {
-            self.revealed = self.selected;
-            if let Some(c) = self.selected.and_then(|id| project.get(id)) {
-                let top = (layers - 1 - c.layer) as f32 * LAYER_H;
-                self.layer_scroll = self.layer_scroll.clamp(top + LAYER_H - track_h, top);
+        } else if self.drag.is_none() && self.revealed != look.selected {
+            self.revealed = look.selected;
+            if let Some(c) = look.selected.and_then(|id| project.get(id)) {
+                let top = TOP_H + (layers - 1 - c.layer) as f32 * LAYER_H;
+                self.layer_scroll = self.layer_scroll.max(top + LAYER_H - track_h).min(top);
+                let (from, to) = (c.end() - visible + (END_PAD / self.px_per_sec) as f64, c.start);
+                self.scroll = self.scroll.max(from).min(to);
             }
         }
+        self.scroll = self.scroll.clamp(0.0, max_scroll);
         self.layer_scroll = self.layer_scroll.clamp(0.0, layers_h - track_h);
+        let layers_top = track.min.y - self.layer_scroll + TOP_H;
         // The top layer is drawn first.
-        let layers_top = track.min.y - self.layer_scroll;
         let layer_top = |layer: usize| layers_top + (layers - 1).saturating_sub(layer) as f32 * LAYER_H;
+        let newest = self.layers;
         let layer_at = |y: f32| {
             let y = y.clamp(track.min.y, track.max.y - 1.0);
-            layers - 1 - (((y - layers_top) / LAYER_H).max(0.0) as usize).min(layers - 1)
+            if y < layers_top {
+                return newest;
+            }
+            (layers - 1 - (((y - layers_top) / LAYER_H) as usize).min(layers - 1)).min(newest)
         };
 
         let (scroll, pps) = (self.scroll, self.px_per_sec);
         let snap_on = !ui.input(|i| i.modifiers.shift);
         let snap = |t: f64| if snap_on { (t / SNAP).round() * SNAP } else { t };
 
-        // ---- Hit testing ----
+        // ---- What's under the pointer ----
         let hit = |p: Pos2| -> Option<Drag> {
-            let loop_x = x_of(project.length, scroll, pps);
-            if (p.x - loop_x).abs() <= EDGE_PX {
-                return Some(Drag { kind: DragKind::LoopEnd, clip: None });
+            let end_x = x_of(project.length, scroll, pps);
+            if (p.x - end_x).abs() <= EDGE_PX {
+                return Some(Drag { kind: DragKind::End, clip: None });
             }
             if ruler.contains(p) {
                 return Some(Drag { kind: DragKind::Playhead, clip: None });
             }
-            if !track.contains(p) {
+            if !track.contains(p) || p.y < layers_top {
                 return None;
             }
             let t = t_of(p.x, scroll, pps);
@@ -203,256 +221,203 @@ impl Timeline {
         };
 
         let pointer = resp.interact_pointer_pos().or(resp.hover_pos());
-        let hovered_hit = pointer.and_then(hit);
-
-        // Cursor feedback
-        let cursor_kind = self.drag.map(|d| d.kind).or(hovered_hit.map(|h| h.kind));
+        let hovered = pointer.and_then(hit);
         if resp.hovered() || self.drag.is_some() {
-            match cursor_kind {
-                Some(DragKind::ResizeLeft | DragKind::ResizeRight | DragKind::LoopEnd) => {
-                    ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal)
+            match self.drag.or(hovered).map(|d| d.kind) {
+                Some(DragKind::ResizeLeft | DragKind::ResizeRight | DragKind::End) => {
+                    ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
                 }
-                Some(DragKind::Move { .. }) if self.drag.is_some() => {
-                    ui.ctx().set_cursor_icon(CursorIcon::Grabbing)
+                Some(DragKind::Move { .. }) => {
+                    ui.ctx().set_cursor_icon(if self.drag.is_some() { CursorIcon::Grabbing } else { CursorIcon::Grab });
                 }
-                Some(DragKind::Move { .. }) => ui.ctx().set_cursor_icon(CursorIcon::Grab),
-                _ => {}
+                Some(DragKind::Playhead) => ui.ctx().set_cursor_icon(CursorIcon::PointingHand),
+                None => {}
             }
         }
 
-        // ---- Click / drag ----
+        // ---- Click and drag ----
         if resp.drag_started() {
-            // Use press origin so a fast drag still grabs what was under the cursor.
+            // From where it was pressed, so a fast drag still grabs what was under the pointer.
             let origin = ui.input(|i| i.pointer.press_origin()).or(pointer);
             self.drag = origin.and_then(hit);
-            if let Some(Drag { clip: Some(id), .. }) = self.drag {
-                self.selected = Some(id);
+            if let Some(drag) = self.drag {
+                out.picked = drag.clip;
+                out.changing = drag.kind != DragKind::Playhead;
             }
         }
-
-        if let (Some(drag), Some(p)) = (self.drag, pointer) {
-            if resp.dragged() {
-                let t = t_of(p.x, scroll, pps);
-                match (drag.kind, drag.clip) {
-                    (DragKind::Playhead, _) => out.seek = Some(t.clamp(0.0, project.length - 1e-3)),
-                    (DragKind::LoopEnd, _) => {
-                        let min = project.last_end().max(MIN_LENGTH);
-                        let len = snap(t).max(min);
-                        project.length = len;
+        if let (Some(drag), Some(at)) = (self.drag, pointer.filter(|_| resp.dragged())) {
+            let t = t_of(at.x, scroll, pps);
+            match (drag.kind, drag.clip) {
+                (DragKind::Playhead, _) => out.seek = Some(t.clamp(0.0, project.length - 1e-3)),
+                (DragKind::End, _) => project.length = snap(t).max(project.last_end()).max(MIN_LENGTH),
+                (kind, Some(id)) => {
+                    if let DragKind::Move { grab_offset } = kind
+                        && project.get(id).is_some_and(|c| c.layer != layer_at(at.y))
+                    {
+                        project.move_to_layer(id, layer_at(at.y), snap(t - grab_offset));
                     }
-                    (kind, Some(id)) => {
-                        if let DragKind::Move { grab_offset } = kind
-                            && project.get(id).is_some_and(|c| c.layer != layer_at(p.y))
-                        {
-                            project.move_to_layer(id, layer_at(p.y), snap(t - grab_offset));
-                        }
-                        let (lo, hi) = project.neighbour_bounds(id);
-                        if let Some(c) = project.get_mut(id) {
-                            match kind {
-                                DragKind::Move { grab_offset } => {
-                                    let s = snap(t - grab_offset);
-                                    c.start = s.clamp(lo, (hi - c.duration).max(lo));
-                                }
-                                DragKind::ResizeLeft => {
-                                    let end = c.end();
-                                    let s = snap(t).clamp(lo, end - MIN_CLIP);
-                                    c.start = s;
-                                    c.duration = end - s;
-                                }
-                                DragKind::ResizeRight => {
-                                    let e = snap(t).clamp(c.start + MIN_CLIP, hi);
-                                    c.duration = e - c.start;
-                                }
-                                _ => {}
+                    let (lo, hi) = project.neighbour_bounds(id);
+                    if let Some(c) = project.get_mut(id) {
+                        match kind {
+                            DragKind::Move { grab_offset } => c.start = snap(t - grab_offset).clamp(lo, (hi - c.duration).max(lo)),
+                            DragKind::ResizeLeft => {
+                                let end = c.end();
+                                c.start = snap(t).clamp(lo, (end - MIN_CLIP).max(lo));
+                                c.duration = end - c.start;
                             }
+                            DragKind::ResizeRight => c.duration = snap(t).clamp(c.start + MIN_CLIP, hi.max(c.start + MIN_CLIP)) - c.start,
+                            _ => {}
                         }
-                        project.sort();
                     }
-                    _ => {}
+                    project.sort();
                 }
+                _ => {}
             }
         }
         if resp.drag_stopped() {
             self.drag = None;
+            project.tidy_layers();
         }
-
         if resp.secondary_clicked() {
-            self.menu_clip = hovered_hit.and_then(|h| h.clip);
-            self.menu_layer = pointer.filter(|p| track.contains(*p)).map(|p| layer_at(p.y));
-            self.selected = self.menu_clip.or(self.selected);
+            out.menu = hovered.and_then(|h| h.clip);
         }
-
-        // Where a click on empty space would put a new clip: layer, start, duration.
-        let new_clip = resp.hover_pos().filter(|p| self.drag.is_none() && hovered_hit.is_none() && track.contains(*p)).and_then(|p| {
-            let t = snap(t_of(p.x, scroll, pps));
-            let (lo, hi) = project.gap_at(layer_at(p.y), t)?;
-            let dur = NEW_CLIP_LEN.min(hi - lo);
-            (dur >= MIN_CLIP).then(|| (layer_at(p.y), t.clamp(lo, hi - dur), dur))
-        });
-
-        if resp.clicked() {
-            match hovered_hit {
-                Some(Drag { clip: Some(id), .. }) => self.selected = Some(id),
-                Some(Drag { kind: DragKind::Playhead, .. }) => {
-                    if let Some(p) = pointer {
-                        out.seek = Some(t_of(p.x, scroll, pps).clamp(0.0, project.length - 1e-3));
+        if resp.clicked() && !look.ignore_click {
+            match (hovered, pointer) {
+                (Some(Drag { clip: Some(id), .. }), _) => out.picked = Some(id),
+                (Some(Drag { kind: DragKind::Playhead, .. }), Some(at)) => {
+                    out.seek = Some(t_of(at.x, scroll, pps).clamp(0.0, project.length - 1e-3));
+                }
+                (None, Some(at)) if track.contains(at) => {
+                    let (layer, t) = (layer_at(at.y), snap(t_of(at.x, scroll, pps)));
+                    let gap = project.gap_at(layer, t).filter(|(lo, hi)| NEW_SECONDS.min(hi - lo) >= MIN_CLIP);
+                    if let Some((lo, hi)) = gap {
+                        out.changing = true;
+                        let seconds = NEW_SECONDS.min(hi - lo);
+                        out.added = Some(project.add_clip(layer, t.clamp(lo, hi - seconds), seconds, String::new()));
                     }
                 }
-                _ => {
-                    if let Some((layer, start, dur)) = new_clip {
-                        self.selected = Some(project.add_clip(layer, start, dur, String::new()));
-                        out.added = true;
-                    }
-                }
+                _ => {}
             }
         }
 
-        // ---- Paint ----
-        let painter = ui.painter_at(rect);
-        painter.rect_filled(track, 0.0, theme::WELL);
-        let loop_x = x_of(project.length, scroll, pps);
-
-        // Ticks: pick a labelled step that is at least ~70px apart.
-        let steps = [0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0];
-        let major = *steps.iter().find(|&&s| s as f32 * pps >= 70.0).unwrap_or(&600.0);
-        let minor = major / 5.0;
-        let t_end = (scroll + visible).min(project.length);
-        let mut t = (scroll / minor).floor() * minor;
-        while t <= t_end {
-            let x = x_of(t, scroll, pps);
-            let is_major = ((t / major).round() * major - t).abs() < 1e-6;
-            let h = if is_major { 8.0 } else { 3.0 };
-            painter.line_segment([Pos2::new(x, ruler.max.y - h), Pos2::new(x, ruler.max.y)], Stroke::new(1.0, theme::RAISED_HOVER));
-            // Leave the end of the ruler to the loop handle.
-            if is_major && (x + 40.0 < loop_x || t == 0.0) {
-                painter.text(Pos2::new(x + 9.0, ruler.min.y + 3.0), Align2::LEFT_TOP, format_time(t), FontId::proportional(12.0), theme::MUTED);
-                painter.line_segment([Pos2::new(x, track.min.y), Pos2::new(x, track.max.y)], Stroke::new(1.0, theme::GROUND));
-            }
-            t += minor;
-        }
-
-        // Layers can be scrolled partly under the ruler.
-        let ruler_painter = painter;
+        // ---- Layers and messages ----
+        ui.painter().rect_filled(rect, RADIUS, p.well);
         let painter = ui.painter_at(track);
-        let is_empty = |layer: usize| !project.clips.iter().any(|c| c.layer == layer);
-        let explained = (1..layers).rev().find(|&layer| is_empty(layer));
+        let line = Stroke::new(1.0, p.line);
+        painter.text(
+            Pos2::new(rect.min.x + 10.0, layers_top - TOP_H / 2.0),
+            Align2::LEFT_CENTER,
+            "Drag a message here to cover the messages below",
+            FontId::proportional(13.0),
+            p.muted,
+        );
         for layer in 0..layers {
-            let y = layer_top(layer);
-            if layer != layers - 1 {
-                painter.line_segment([Pos2::new(rect.min.x, y), Pos2::new(rect.max.x, y)], Stroke::new(1.0, theme::LINE));
-            }
-            if explained == Some(layer) {
-                painter.text(
-                    Pos2::new(rect.min.x + 12.0, y + LAYER_H / 2.0),
-                    Align2::LEFT_CENTER,
-                    "Messages up here cover the ones below",
-                    FontId::proportional(13.0),
-                    theme::MUTED,
-                );
-            }
+            painter.hline(rect.x_range(), layer_top(layer), line);
         }
-
         let clip_rect = |layer: usize, start: f64, end: f64| {
             Rect::from_min_max(
-                Pos2::new(x_of(start, scroll, pps) + 1.0, layer_top(layer) + 4.0),
-                Pos2::new(x_of(end, scroll, pps) - 1.0, layer_top(layer) + LAYER_H - 4.0),
+                Pos2::new(x_of(start, scroll, pps) + 1.0, layer_top(layer) + 3.0),
+                Pos2::new(x_of(end, scroll, pps) - 1.0, layer_top(layer) + LAYER_H - 3.0),
             )
         };
-        let radius = CornerRadius::same(theme::RADIUS);
-
-        if let Some((layer, start, dur)) = new_clip {
-            let r = clip_rect(layer, start, start + dur);
-            painter.rect_filled(r, radius, theme::GROUND);
-            painter.rect_stroke(r, radius, Stroke::new(1.0, theme::MUTED), StrokeKind::Inside);
-            painter.with_clip_rect(r.intersect(track)).text(r.center(), Align2::CENTER_CENTER, "Add here", FontId::proportional(13.0), theme::TEXT);
-            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-        }
-
-        // What each clip says now. One that says nothing doesn't cover the layer below.
-        let said: Vec<String> = project.clips.iter().map(|c| template::render(&c.text)).collect();
-        let blank = |i: usize| said[i].trim().is_empty();
-        let shown = (0..project.clips.len())
-            .filter(|&i| !blank(i) && project.clips[i].start <= playhead && playhead < project.clips[i].end())
-            .max_by_key(|&i| project.clips[i].layer);
-
-        for (i, c) in project.clips.iter().enumerate() {
+        // One that says nothing doesn't cover what's below.
+        let texts: Vec<_> = project.clips.iter().map(said).collect();
+        let order: Vec<u64> = project.order().iter().map(|c| c.id).collect();
+        for (c, (text, blank)) in project.clips.iter().zip(&texts) {
             let r = clip_rect(c.layer, c.start, c.end());
-            if !r.intersects(track) {
-                continue;
-            }
-            let selected = self.selected == Some(c.id);
-            let color = clip_color(&c.text);
-            let text_color = if blank(i) {
-                painter.rect_stroke(r, radius, Stroke::new(1.0, mix(color, theme::MUTED, 0.3)), StrokeKind::Inside);
-                theme::MUTED
-            } else {
-                let fill = if shown == Some(i) { mix(color, Color32::WHITE, 0.14) } else { color };
-                painter.rect_filled(r, radius, fill);
-                theme::TEXT
-            };
-
-            let label = match said[i].trim() {
-                "" if c.text.trim().is_empty() => "Empty",
-                "" => "Nothing to say right now",
-                text => text,
-            };
-            let inner = r.shrink2(Vec2::new(9.0, 5.0));
-            if inner.width() > 8.0 {
-                let mut job = LayoutJob::simple(label.to_owned(), FontId::proportional(13.0), text_color, inner.width());
-                job.wrap.max_rows = 3;
-                let galley = painter.layout_job(job);
-                painter.with_clip_rect(inner.expand2(Vec2::new(2.0, 4.0)).intersect(track)).galley(inner.min, galley, text_color);
-            }
-
-            // Shade the parts hidden behind a clip on a higher layer.
-            for (_, over) in project.clips.iter().enumerate().filter(|&(j, o)| o.layer > c.layer && !blank(j)) {
-                let (from, to) = (over.start.max(c.start), over.end().min(c.end()));
-                if from < to {
-                    let hidden = clip_rect(c.layer, from, to).intersect(r);
-                    painter.rect_filled(hidden, 0.0, theme::WELL.gamma_multiply(0.72));
+            let id = card_id(c.id);
+            let shown = r.intersect(track);
+            let selected = look.selected == Some(c.id);
+            let hot = hovered.is_some_and(|h| h.clip == Some(c.id));
+            if shown.is_positive() {
+                let fill = if hot && !selected { p.hover } else { p.surface };
+                painter.rect_filled(r, RADIUS, fill);
+                let inside = ui.painter_at(shown.shrink(1.0));
+                let mut x = r.min.x + 9.0;
+                let current = look.current == Some(c.id);
+                if r.width() >= 64.0 || current {
+                    let n = order.iter().position(|&i| i == c.id).map_or(0, |i| i + 1);
+                    x = number(ui, &inside, Pos2::new(x - 4.0, r.min.y + 4.0), n, current, look.sending, selected) + 4.0;
+                }
+                let (font, color) = if *blank { (FontId::proportional(13.0), p.muted) } else { (theme::message(13.0), p.ink) };
+                let galley = widgets::lines(ui, text, font, color, r.max.x - 9.0 - x, if *blank { 1 } else { 2 });
+                inside.galley(Pos2::new(x, r.min.y + 4.0), galley, color);
+                // The parts that others cover.
+                for (o, _) in project.clips.iter().zip(&texts).filter(|(o, (_, empty))| o.layer > c.layer && !empty && !blank) {
+                    let (from, to) = (o.start.max(c.start), o.end().min(c.end()));
+                    if from < to {
+                        painter.rect_filled(clip_rect(c.layer, from, to).intersect(r), 0, p.well.gamma_multiply(0.8));
+                    }
+                }
+                if selected {
+                    painter.rect_stroke(r, RADIUS, Stroke::new(OUTLINE, p.picked), StrokeKind::Inside);
+                }
+                if hot || selected {
+                    for x in [r.min.x + 5.0, r.max.x - 5.0] {
+                        painter.vline(x, r.y_range().shrink(12.0), Stroke::new(2.0, p.picked));
+                    }
                 }
             }
-            if selected {
-                painter.rect_stroke(r, radius, Stroke::new(2.0, theme::TEXT), StrokeKind::Outside);
-            }
-            // Grips on the clip under the pointer.
-            if hovered_hit.is_some_and(|h| h.clip == Some(c.id)) {
-                for x in [r.min.x + 3.5, r.max.x - 3.5] {
-                    let y = r.center().y;
-                    painter.line_segment([Pos2::new(x, y - 9.0), Pos2::new(x, y + 9.0)], Stroke::new(2.0, theme::TEXT));
-                }
+            // For the keyboard. The pointer is handled above.
+            let place = if shown.is_positive() { shown } else { Rect::from_min_size(track.min, Vec2::ZERO) };
+            let part = ui.interact(place, id, Sense::focusable_noninteractive());
+            let what = format!("{text}. From {} to {}", stamp(c.start), stamp(c.end()));
+            part.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &what));
+            if part.has_focus() {
+                ui.memory_mut(|m| m.set_focus_lock_filter(id, EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() }));
+                painter.rect_stroke(r.expand(1.0), RADIUS + 1, Stroke::new(OUTLINE, p.ink), StrokeKind::Outside);
             }
         }
 
         // How far the layers are scrolled.
         if layers_h > track_h {
-            let bar = |from: f32, to: f32| {
-                let y = |at: f32| track.min.y + at / layers_h * track_h;
-                Rect::from_min_max(Pos2::new(track.max.x - 5.0, y(from) + 2.0), Pos2::new(track.max.x - 1.0, y(to) - 2.0))
-            };
-            painter.rect_filled(bar(self.layer_scroll, self.layer_scroll + track_h), 2.0, theme::MUTED.gamma_multiply(0.7));
+            let y = |at: f32| track.min.y + at / layers_h * track_h;
+            let bar = Rect::from_min_max(
+                Pos2::new(track.max.x - 7.0, y(self.layer_scroll) + 2.0),
+                Pos2::new(track.max.x - 1.0, y(self.layer_scroll + track_h) - 2.0),
+            );
+            painter.rect_filled(bar, 3, p.edge);
         }
 
-        // Loop end: a line with a handle in the ruler.
-        let painter = ruler_painter;
-        let hot = matches!(cursor_kind, Some(DragKind::LoopEnd));
-        let end_color = if hot { theme::TEXT } else { theme::MUTED };
-        painter.line_segment([Pos2::new(loop_x, ruler.min.y + 4.0), Pos2::new(loop_x, rect.max.y)], Stroke::new(2.0, end_color));
-        painter.rect_filled(
-            Rect::from_center_size(Pos2::new(loop_x, ruler.center().y), Vec2::new(8.0, 14.0)),
-            CornerRadius::same(2),
-            end_color,
-        );
+        // ---- The ruler ----
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(ruler, CornerRadius { nw: RADIUS, ne: RADIUS, sw: 0, se: 0 }, p.control);
+        let end_x = x_of(project.length, scroll, pps);
+        let steps = [0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0];
+        let step = *steps.iter().find(|&&s| s as f32 * pps >= 64.0).unwrap_or(&600.0);
+        let mut n = (scroll / step).floor().max(0.0);
+        while n * step <= (scroll + visible).min(project.length - 0.01) {
+            let x = x_of(n * step, scroll, pps);
+            // The end needs the space for its handle.
+            if x + 40.0 < end_x || n == 0.0 {
+                painter.vline(x + 0.5, ruler.y_range(), Stroke::new(1.0, p.edge));
+                painter.text(Pos2::new(x + 6.0, ruler.center().y), Align2::LEFT_CENTER, stamp(n * step), FontId::proportional(13.0), p.muted);
+            }
+            n += 1.0;
+        }
+        painter.vline(end_x, rect.y_range(), Stroke::new(2.0, p.edge));
+        let handle = Rect::from_center_size(Pos2::new(end_x, ruler.center().y), Vec2::new(8.0, 18.0));
+        let hot = matches!(self.drag.or(hovered), Some(Drag { kind: DragKind::End, .. }));
+        painter.rect_filled(handle, 3, if hot { p.ink } else { p.muted });
 
-        // Playhead
-        let x = x_of(playhead, scroll, pps);
-        // At 0:00 half of the handle is outside the track.
-        let painter = ui.painter().with_clip_rect(if x > rect.min.x - 1.0 { rect.expand(8.0) } else { rect });
-        painter.line_segment([Pos2::new(x, ruler.center().y), Pos2::new(x, rect.max.y)], Stroke::new(2.0, theme::SKY));
-        painter.circle_filled(Pos2::new(x, ruler.center().y + 2.0), 6.0, theme::SKY);
+        // ---- Where it's playing ----
+        let x = x_of(look.playhead, scroll, pps);
+        let color: Color32 = p.picked;
+        painter.vline(x, rect.y_range(), Stroke::new(2.0, color));
+        // At the very start, half of the handle is outside.
+        let painter = ui.painter().with_clip_rect(if x > rect.min.x - 1.0 { rect.expand2(Vec2::new(8.0, 0.0)) } else { rect });
+        let head = Rect::from_min_size(Pos2::new(x - 6.0, rect.min.y), Vec2::splat(12.0));
+        painter.rect_filled(head, CornerRadius { nw: 0, ne: 0, sw: 6, se: 6 }, color);
 
-        if hot && resp.hovered() {
-            resp.on_hover_text_at_pointer("Drag to change the loop length");
+        if self.drag.is_none() {
+            let tip = hovered.and_then(|h| match (h.kind, h.clip) {
+                (DragKind::End, _) => Some("Drag to change the repeat time".to_owned()),
+                (_, Some(id)) => project.get(id).map(|c| format!("{} to {}", stamp(c.start), stamp(c.end()))),
+                _ => None,
+            });
+            if let Some(tip) = tip {
+                resp.on_hover_text_at_pointer(tip);
+            }
         }
         out
     }
@@ -461,72 +426,96 @@ impl Timeline {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eframe::egui::{Event, Modifiers, PointerButton, RawInput};
+    use eframe::egui::{self, Event, Modifiers, PointerButton, RawInput};
 
-    /// Drive the widget with a real drag: pick up a clip and drop it one layer higher.
-    #[test]
-    fn drags_a_clip_to_another_layer() {
-        let ctx = egui::Context::default();
-        let mut timeline = Timeline { fit: false, ..Default::default() };
-        let mut project = Project { length: 30.0, clips: vec![], next_id: 1, layers: 2 };
-        let id = project.add_clip(0, 0.0, 5.0, "a".into());
-        let mut origin = Pos2::ZERO;
-        let mut time = 0.0;
-        let mut frame = |events: Vec<Event>, project: &mut Project| {
-            time += 0.1;
-            let input = RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 300.0))),
-                time: Some(time),
-                events,
-                ..Default::default()
-            };
-            let mut output = ctx.run_ui(input, |ui| {
-                origin = ui.next_widget_position();
-                timeline.show(ui, project, 0.0, 300.0);
-            });
-            output.textures_delta.clear();
-            origin
-        };
-        let origin = frame(vec![], &mut project);
-        let row = |from_top: f32| origin.y + RULER_H + LAYER_H * (from_top + 0.5);
-        // 2 s into the clip, at 30 px per second; dropped 10 s later.
-        let (from, to) = (Pos2::new(origin.x + 60.0, row(1.0)), Pos2::new(origin.x + 360.0, row(0.0)));
-        let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
-        frame(vec![Event::PointerMoved(from)], &mut project);
-        frame(vec![button(from, true)], &mut project);
-        frame(vec![Event::PointerMoved(from.lerp(to, 0.5))], &mut project);
-        frame(vec![Event::PointerMoved(to)], &mut project);
-        frame(vec![button(to, false)], &mut project);
-
-        let c = project.get(id).unwrap();
-        assert_eq!((c.layer, c.start), (1, 10.0));
+    fn look(room: f32, selected: Option<u64>) -> Look {
+        Look { playhead: 0.0, selected, current: None, sending: false, room, ignore_click: false }
     }
 
-    /// More layers than there's room for keep to it, and the selected clip's layer is in view.
+    /// Press at one place, move to another and let go. Returns what came of it.
+    fn drag(timeline: &mut Timeline, project: &mut Project, from: Vec2, to: Vec2) -> Vec<Output> {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let (mut origin, mut time) = (Pos2::ZERO, 0.0);
+        let mut frame = |events: Vec<Event>| {
+            time += 0.1;
+            let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 400.0));
+            let input = RawInput { screen_rect: Some(screen), time: Some(time), events, ..Default::default() };
+            let mut result = None;
+            let mut output = ctx.run_ui(input, |ui| {
+                origin = ui.next_widget_position();
+                result = Some(timeline.show(ui, project, &look(400.0, None)));
+            });
+            output.textures_delta.clear();
+            (origin, result.unwrap())
+        };
+        let origin = frame(vec![]).0;
+        let (from, to) = (origin + from, origin + to);
+        let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let mut out = vec![frame(vec![Event::PointerMoved(from)]).1, frame(vec![button(from, true)]).1];
+        if from != to {
+            out.push(frame(vec![Event::PointerMoved(from.lerp(to, 0.5))]).1);
+            out.push(frame(vec![Event::PointerMoved(to)]).1);
+            out.push(frame(vec![Event::PointerMoved(to)]).1);
+        }
+        out.push(frame(vec![button(to, false)]).1);
+        out
+    }
+
+    fn row(from_top: f32) -> f32 {
+        RULER_H + TOP_H + LAYER_H * (from_top + 0.5)
+    }
+
+    #[test]
+    fn drags_a_message_in_time_and_to_other_layers() {
+        // Just wide enough to need scrolling, so the scale stays.
+        let zoomed = || Timeline { fit: false, px_per_sec: 40.0, ..Default::default() };
+        let mut project = Project { length: 30.0, clips: vec![], next_id: 1, layers: 2 };
+        let id = project.add_clip(0, 0.0, 5.0, "a".into());
+        project.add_clip(1, 20.0, 5.0, "b".into());
+        let out = drag(&mut zoomed(), &mut project, Vec2::new(80.0, row(1.0)), Vec2::new(480.0, row(0.0)));
+        let place = |p: &Project| p.get(id).map(|c| (c.layer, c.start)).unwrap();
+        assert_eq!(place(&project), (1, 10.0));
+        assert_eq!(out.iter().filter(|o| o.changing).count(), 1);
+        // To the row at the top, which makes just one new layer.
+        drag(&mut zoomed(), &mut project, Vec2::new(480.0, row(0.0)), Vec2::new(480.0, RULER_H + 5.0));
+        assert_eq!((place(&project), project.layer_count()), ((2, 10.0), 3));
+        // The layer it leaves closes up again.
+        drag(&mut zoomed(), &mut project, Vec2::new(480.0, row(0.0)), Vec2::new(480.0, RULER_H + 5.0));
+        assert_eq!((place(&project), project.layer_count()), ((2, 10.0), 3));
+    }
+
+    #[test]
+    fn click_on_empty_space_adds_a_message() {
+        let mut project = Project { length: 30.0, clips: vec![], next_id: 1, layers: 2 };
+        project.add_clip(0, 0.0, 5.0, "a".into());
+        let at = |t: f32, y: f32| Vec2::new(t * (900.0 - END_PAD) / 30.0, y);
+        let out = drag(&mut Timeline::default(), &mut project, at(10.0, row(0.0)), at(10.0, row(0.0)));
+        let added = out.iter().find_map(|o| o.added).and_then(|id| project.get(id)).unwrap();
+        assert_eq!((added.layer, added.start, added.duration), (0, 10.0, 5.0));
+        let picked = drag(&mut Timeline::default(), &mut project, at(2.0, row(0.0)), at(2.0, row(0.0)));
+        assert_eq!(picked.iter().find_map(|o| o.picked), Some(1));
+    }
+
+    /// More layers than there's room for keep to it, and the selected message is in view.
     #[test]
     fn scrolls_layers_that_do_not_fit() {
         let ctx = egui::Context::default();
+        theme::install(&ctx);
         let mut project = Project { length: 30.0, clips: vec![], next_id: 1, layers: 10 };
-        let bottom = project.add_clip(0, 0.0, 5.0, "bottom".into());
-        let top = project.add_clip(9, 0.0, 5.0, "top".into());
+        let ids: Vec<_> = (0..10).map(|layer| project.add_clip(layer, 0.0, 5.0, "a".into())).collect();
         let mut timeline = Timeline::default();
-        let mut show = |timeline: &mut Timeline, room: f32| {
+        let mut show = |timeline: &mut Timeline, room: f32, selected| {
             let mut height = 0.0;
-            let mut output = ctx.run_ui(RawInput::default(), |ui| {
-                height = timeline.show(ui, &mut project, 0.0, room).response.rect.height();
-            });
+            let mut output = ctx.run_ui(RawInput::default(), |ui| height = timeline.show(ui, &mut project, &look(room, Some(selected))).height);
             output.textures_delta.clear();
             height
         };
-        let room = RULER_H + LAYER_H * 3.0;
-        timeline.selected = Some(bottom);
-        assert_eq!(show(&mut timeline, room), room);
-        assert_eq!(timeline.layer_scroll, LAYER_H * 7.0);
-        timeline.selected = Some(top);
-        show(&mut timeline, room);
-        assert_eq!(timeline.layer_scroll, 0.0);
-        // Never less than two, and no more than there are.
-        assert_eq!(show(&mut timeline, 0.0), RULER_H + LAYER_H * 2.0);
-        assert_eq!(show(&mut timeline, 5000.0), RULER_H + LAYER_H * 10.0);
+        assert_eq!(show(&mut timeline, 178.0, ids[0]), 178.0);
+        assert_eq!(timeline.layer_scroll, TOP_H + LAYER_H * 10.0 - 154.0);
+        show(&mut timeline, 178.0, ids[9]);
+        assert_eq!(timeline.layer_scroll, TOP_H);
+        assert_eq!(show(&mut timeline, 0.0, ids[9]), RULER_H + TOP_H + LAYER_H);
+        assert_eq!(show(&mut timeline, 5000.0, ids[9]), RULER_H + TOP_H + LAYER_H * 10.0);
     }
 }

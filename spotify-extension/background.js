@@ -1,4 +1,4 @@
-// Forwards songs from the Spotify tab to the VRCOSC app's local API.
+// Forwards songs from the Spotify tab to the Blurb app's local API.
 // Content scripts on https pages can't reliably reach http://127.0.0.1, but the
 // service worker can thanks to host_permissions.
 

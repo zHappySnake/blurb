@@ -1,8 +1,8 @@
 # Security
 
-Please don't open a public issue for a security problem. [Report it privately](https://github.com/zHappySnake/vrcosctextthingymabob/security/advisories/new) instead, with the version you use and the steps to make it happen.
+Please don't open a public issue for a security problem. [Report it privately](https://github.com/zHappySnake/blurb/security/advisories/new) instead, with the version you use and the steps to make it happen.
 
-Only the [latest release](https://github.com/zHappySnake/vrcosctextthingymabob/releases/latest) gets fixes.
+Only the [latest release](https://github.com/zHappySnake/blurb/releases/latest) gets fixes.
 
 Examples of what to report:
 

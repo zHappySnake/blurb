@@ -8,6 +8,6 @@
     { "name": "GitHubStars", "label": "Stars", "description": "Number of stars (1234)" }
   ],
   "settings": [
-    { "key": "project", "label": "Project", "hint": "owner/name", "default": "zHappySnake/vrcosctextthingymabob" }
+    { "key": "project", "label": "Project", "hint": "owner/name", "default": "zHappySnake/blurb" }
   ]
 }

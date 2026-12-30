@@ -38,7 +38,7 @@ pub fn asset_name(version: Version) -> Option<String> {
     } else {
         return None;
     };
-    Some(format!("vrcosc-v{version}-{file}"))
+    Some(format!("blurb-v{version}-{file}"))
 }
 
 /// Download and install. `on_progress` gets the download's progress in %. Returns what to `start`.
@@ -59,7 +59,7 @@ fn download(asset: &Asset, on_progress: impl Fn(u8)) -> Result<Vec<u8>, String> 
         .https_only(true)
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_global(Some(Duration::from_secs(15 * 60)))
-        .user_agent("vrcosc")
+        .user_agent("blurb")
         .build()
         .into();
     let failed = |e: &dyn std::fmt::Display| format!("Download failed: {e}");
@@ -163,7 +163,7 @@ fn unpack(archive: &[u8]) -> io::Result<Vec<u8>> {
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(archive));
     for entry in archive.entries()? {
         let mut entry = entry?;
-        if entry.header().entry_type().is_file() && entry.path()?.file_name().is_some_and(|n| n == "vrcosc") {
+        if entry.header().entry_type().is_file() && entry.path()?.file_name().is_some_and(|n| n == "blurb") {
             let mut program = Vec::new();
             entry.read_to_end(&mut program)?;
             return Ok(program);
@@ -177,7 +177,7 @@ fn unpack(archive: &[u8]) -> io::Result<Vec<u8>> {
     let mut archive = zip::ZipArchive::new(io::Cursor::new(archive))?;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i)?;
-        if entry.is_file() && entry.name()?.rsplit(['/', '\\']).next() == Some("vrcosc.exe") {
+        if entry.is_file() && entry.name()?.rsplit(['/', '\\']).next() == Some("blurb.exe") {
             let mut program = Vec::new();
             entry.read_to_end(&mut program)?;
             return Ok(program);
@@ -186,10 +186,20 @@ fn unpack(archive: &[u8]) -> io::Result<Vec<u8>> {
     Err(io::Error::other("the download has no program in it"))
 }
 
+/// Give an app from before the new name that name.
+#[cfg(target_os = "macos")]
+pub fn rename_app() {
+    if let Ok(app) = target()
+        && let Err(e) = crate::name::rename_app(&app)
+    {
+        eprintln!("can't rename the app: {e}");
+    }
+}
+
 /// Swap the whole app, as its signature covers everything in it.
 #[cfg(target_os = "macos")]
 fn replace(archive: &[u8], app: &Path) -> io::Result<()> {
-    let work = app.with_file_name(".vrcosc-update");
+    let work = app.with_file_name(".blurb-update");
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir(&work)?;
     let result = swap_app(archive, app, &work);
@@ -209,10 +219,10 @@ fn swap_app(image: &[u8], app: &Path, work: &Path) -> io::Result<()> {
     std::fs::create_dir(&volume)?;
     run(Command::new("hdiutil").args(["attach", "-readonly", "-nobrowse", "-mountpoint"]).arg(&volume).arg(&dmg))?;
     let new = work.join("new.app");
-    let copied = run(Command::new("ditto").arg(volume.join("VRCOSC.app")).arg(&new));
+    let copied = run(Command::new("ditto").arg(volume.join("Blurb.app")).arg(&new));
     let _ = run(Command::new("hdiutil").args(["detach", "-force"]).arg(&volume));
     copied?;
-    if !new.join("Contents/MacOS/vrcosc").is_file() {
+    if !new.join("Contents/MacOS/blurb").is_file() {
         return Err(io::Error::other("the download has no app in it"));
     }
     let old = work.join("old.app");
@@ -247,9 +257,9 @@ mod tests {
     #[test]
     fn finds_the_macos_app() {
         let app = |p: &str| app_of(Path::new(p));
-        assert_eq!(app("/Applications/VRCOSC.app/Contents/MacOS/vrcosc").unwrap(), Path::new("/Applications/VRCOSC.app"));
-        assert!(app("/home/me/vrcosc/target/release/vrcosc").is_err());
-        assert!(app("/private/var/folders/x/AppTranslocation/y/d/VRCOSC.app/Contents/MacOS/vrcosc").is_err());
+        assert_eq!(app("/Applications/Blurb.app/Contents/MacOS/blurb").unwrap(), Path::new("/Applications/Blurb.app"));
+        assert!(app("/home/me/blurb/target/release/blurb").is_err());
+        assert!(app("/private/var/folders/x/AppTranslocation/y/d/Blurb.app/Contents/MacOS/blurb").is_err());
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -275,9 +285,9 @@ mod tests {
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn replaces_the_program() {
-        let dir = std::env::temp_dir().join(format!("vrcosc-install-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("blurb-install-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let program = if cfg!(windows) { "vrcosc.exe" } else { "vrcosc" };
+        let program = if cfg!(windows) { "blurb.exe" } else { "blurb" };
         // People may have renamed it.
         let exe = dir.join("my chatbox.exe");
         std::fs::write(&exe, "old").unwrap();
@@ -285,12 +295,12 @@ mod tests {
         std::fs::set_permissions(&exe, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
 
         // Without a program in it, or cut off, nothing changes.
-        assert!(replace(&pack("vrcosc-v9.9.9/README.md", b"text"), &exe).is_err());
+        assert!(replace(&pack("blurb-v9.9.9/README.md", b"text"), &exe).is_err());
         assert!(replace(b"nonsense", &exe).is_err());
         assert_eq!(std::fs::read(&exe).unwrap(), b"old");
 
         for content in [&b"new"[..], b"newer"] {
-            replace(&pack(&format!("vrcosc-v9.9.9/{program}"), content), &exe).unwrap();
+            replace(&pack(&format!("blurb-v9.9.9/{program}"), content), &exe).unwrap();
             assert_eq!(std::fs::read(&exe).unwrap(), content);
             assert!(!beside(&exe, ".new").exists());
         }
@@ -306,29 +316,29 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn replaces_the_app() {
-        let dir = std::env::temp_dir().join(format!("vrcosc-install-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("blurb-install-test-{}", std::process::id()));
         let make = |app: &Path, content: &str| {
             std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
-            std::fs::write(app.join("Contents/MacOS/vrcosc"), content).unwrap();
+            std::fs::write(app.join("Contents/MacOS/blurb"), content).unwrap();
         };
         let app = dir.join("My chatbox.app");
         make(&app, "old");
-        make(&dir.join("image/VRCOSC.app"), "new");
+        make(&dir.join("image/Blurb.app"), "new");
         let dmg = dir.join("release.dmg");
         let pack = || {
             let mut hdiutil = Command::new("hdiutil");
-            hdiutil.args(["create", "-volname", "VRCOSC", "-fs", "HFS+", "-format", "UDZO", "-ov", "-srcfolder"]);
+            hdiutil.args(["create", "-volname", "Blurb", "-fs", "HFS+", "-format", "UDZO", "-ov", "-srcfolder"]);
             hdiutil.arg(dir.join("image")).arg(&dmg).status().unwrap().success()
         };
         // It sometimes fails with "Resource busy" on GitHub's runners.
         assert!((0..5).any(|_| pack() || { std::thread::sleep(Duration::from_secs(3)); false }));
 
-        let program = || std::fs::read_to_string(app.join("Contents/MacOS/vrcosc")).unwrap();
+        let program = || std::fs::read_to_string(app.join("Contents/MacOS/blurb")).unwrap();
         assert!(replace(b"nonsense", &app).is_err());
         assert_eq!(program(), "old");
         replace(&std::fs::read(&dmg).unwrap(), &app).unwrap();
         assert_eq!(program(), "new");
-        assert!(!dir.join(".vrcosc-update").exists());
+        assert!(!dir.join(".blurb-update").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

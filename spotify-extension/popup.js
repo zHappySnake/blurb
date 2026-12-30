@@ -1,25 +1,41 @@
 const API = "http://127.0.0.1:9123/v1";
+// While a song plays, the Spotify tab reports every second.
+const STALE_MS = 15000;
 const $ = (id) => document.getElementById(id);
 
+let app = null;
+
 function clock(ms) {
-  if (ms == null) return "?";
+  if (ms == null) return "";
   const s = Math.floor(ms / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  const [h, m] = [Math.floor(s / 3600), Math.floor(s / 60) % 60];
+  const seconds = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${seconds}` : `${m}:${seconds}`;
 }
 
-function setStatus(dot, textEl, state, msg) {
-  dot.className = `dot ${state}`;
-  textEl.textContent = msg;
+/** What to say about the app: `ok`, `problem` or `todo`, a title and a detail. */
+function appStatus(app, { error }, enabled) {
+  if (!app) return ["todo", "Looking for Blurb", ""];
+  if (!app.version) return ["problem", "Blurb isn’t running", "Open Blurb on this computer."];
+  if (error && enabled) return ["problem", "Can’t send the song", error];
+  return ["ok", "Connected to Blurb", `Version ${app.version}`];
 }
 
-async function checkApp() {
-  try {
-    const res = await fetch(`${API}/status`, { cache: "no-store" });
-    const info = await res.json();
-    setStatus($("appDot"), $("appText"), "ok", `VRCOSC app connected (v${info.version})`);
-  } catch {
-    setStatus($("appDot"), $("appText"), "bad", "VRCOSC app not reachable on port 9123. Is it running?");
-  }
+function tabStatus({ spotifyTabId, ad, song, updatedAt }, now) {
+  if (!spotifyTabId) return ["todo", "No Spotify tab", "Reload a Spotify tab that was open before the extension was added."];
+  if (ad) return ["ok", "Ad playing", "Blurb shows no song during an ad."];
+  if (!song) return ["ok", "No song playing", ""];
+  if (!song.playing) return ["ok", "Song paused", ""];
+  if (now - updatedAt > STALE_MS) return ["problem", "No update from the Spotify tab", "Reload the Spotify tab."];
+  return ["ok", "Song playing", ""];
+}
+
+function show(el, [state, title, detail]) {
+  el.dataset.state = state;
+  el.querySelector("use").setAttribute("href", `#${state}`);
+  el.querySelector("strong").textContent = title;
+  el.querySelector("p").textContent = detail;
+  el.querySelector("p").hidden = !detail;
 }
 
 async function render() {
@@ -27,34 +43,38 @@ async function render() {
   const { enabled = true } = await chrome.storage.local.get("enabled");
   $("enabled").checked = enabled;
 
-  const fresh = s.updatedAt && Date.now() - s.updatedAt < 15000;
-  if (!s.spotifyTabId) {
-    setStatus($("tabDot"), $("tabText"), "warn", "No Spotify tab yet. Open open.spotify.com (reload it if it was already open).");
-  } else if (s.ad) {
-    setStatus($("tabDot"), $("tabText"), "warn", "Ad playing. The song is hidden in the chatbox until it ends.");
-  } else if (!s.song) {
-    setStatus($("tabDot"), $("tabText"), "warn", "Spotify tab found, nothing playing.");
-  } else {
-    setStatus($("tabDot"), $("tabText"), fresh ? "ok" : "warn",
-      fresh ? "Reading the Spotify tab." : "Spotify tab hasn't reported in a while (paused in background?).");
-  }
+  show($("app"), appStatus(app, s, enabled));
+  show($("tab"), tabStatus(s, Date.now()));
+  $("open").hidden = Boolean(s.spotifyTabId);
 
-  const song = s.song;
+  const song = enabled ? s.song : null;
   $("song").hidden = !song;
+  $("noSong").hidden = Boolean(song);
+  $("noSong").textContent = enabled ? "No song" : "Sending is off";
   if (song) {
-    $("songTitle").textContent = `${song.playing ? "▶" : "⏸"} ${song.title}`;
-    $("songArtist").textContent = song.artists.join(", ") + (song.album ? ` · ${song.album}` : "");
-    $("songTime").textContent = `${clock(song.position_ms)} / ${clock(song.duration_ms)}`;
+    $("songTitle").textContent = song.title;
+    $("songArtist").textContent = song.artists.join(", ");
+    $("songNow").textContent = clock(song.position_ms);
+    $("songEnd").textContent = clock(song.duration_ms);
+    const done = song.duration_ms ? Math.min(song.position_ms / song.duration_ms, 1) : 0;
+    $("songBar").style.width = `${done * 100}%`;
   }
+  $("raw").textContent = song ? JSON.stringify(song, null, 2) : "No data";
+}
 
-  $("error").hidden = !(s.error && enabled);
-  $("error").textContent = s.error ? `Last send failed: ${s.error}` : "";
-  $("raw").textContent = song ? JSON.stringify(song, null, 2) : "nothing yet";
+async function checkApp() {
+  try {
+    const res = await fetch(`${API}/status`, { cache: "no-store" });
+    app = await res.json();
+  } catch {
+    app = {};
+  }
+  await render();
 }
 
 $("enabled").addEventListener("change", (e) => chrome.storage.local.set({ enabled: e.target.checked }));
 chrome.storage.onChanged.addListener(render);
 
-checkApp();
 render();
+checkApp();
 setInterval(checkApp, 3000);

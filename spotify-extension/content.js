@@ -1,5 +1,5 @@
 // Reads "now playing" from the Spotify Web Player and hands it to the service worker,
-// which forwards it to the VRCOSC app. Runs once a second.
+// which forwards it to the Blurb app. Runs once a second.
 //
 // Sources, most reliable first:
 //   - the player bar (data-testid attributes): title, one link per artist, position, length
