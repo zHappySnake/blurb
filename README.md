@@ -40,7 +40,7 @@ Get the file for your system from the [latest release](https://github.com/zHappy
 | Linux | `linux-x86_64` or `linux-arm64` | Extract it and run `./install.sh` |
 | macOS 11 or newer | `macos-universal` | Open it and drag Blurb onto Applications |
 
-Pick a file that starts with `blurb-`. The ones that start with `vrcosc-` are for updating versions from before the app was renamed.
+Pick a file that starts with `blurb-`.
 
 - **Windows or macOS shows a warning the first time.** The app isn't signed with a paid certificate. On Windows, click **More info**, then **Run anyway**. On macOS, allow it under **System Settings → Privacy & Security**.
 - Linux needs glibc 2.35 or newer and `libdbus`.

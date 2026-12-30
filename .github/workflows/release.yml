@@ -90,15 +90,10 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           dir="blurb-v$VERSION-$NAME"
-          old="vrcosc-v$VERSION-$NAME"
-          mkdir -p dist "$dir" "$old"
+          mkdir -p dist "$dir"
           cp "target/$TARGET/release/blurb" packaging/linux/install.sh packaging/linux/uninstall.sh vrcosc/README.md LICENSE "$dir/"
           cp packaging/icons/png/linux/icon-256.png "$dir/blurb.png"
           tar -czf "dist/$dir.tar.gz" "$dir"
-          # Up to v0.4.1 the app was called vrcosc, and its updater only finds files with that name.
-          cp "target/$TARGET/release/blurb" "$old/vrcosc"
-          cp LICENSE "$old/"
-          tar -czf "dist/$old.tar.gz" "$old"
       # The windows job makes the installer and the zip.
       - name: Package (Windows)
         if: runner.os == 'Windows'
@@ -133,8 +128,6 @@ jobs:
             hdiutil verify "$dmg"
           }
           package Blurb blurb
-          # For the updater of versions up to v0.4.1, when the app was called vrcosc.
-          package VRCOSC vrcosc
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -167,16 +160,11 @@ jobs:
           mkdir dist
           for name in windows-x86_64 windows-x86 windows-arm64; do
             dir="blurb-v$VERSION-$name"
-            old="vrcosc-v$VERSION-$name"
-            mkdir "$dir" "$old"
+            mkdir "$dir"
             cp "programs/$name/blurb.exe" vrcosc/README.md LICENSE "$dir/"
             makensis -V2 -WX "-DVERSION=$VERSION" "-DPROGRAM=$PWD/$dir/blurb.exe" "-DOUTPUT=$PWD/$dir/install.exe" \
               packaging/windows/install.nsi
             zip -r "dist/$dir.zip" "$dir"
-            # For the updater of versions up to v0.4.1, when the app was called vrcosc.
-            cp "programs/$name/blurb.exe" "$old/vrcosc.exe"
-            cp LICENSE "$old/"
-            zip -r "dist/$old.zip" "$old"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -82,7 +82,7 @@ Live info comes from sources. **Time**, **Weather**, **Music**, **Heart rate**, 
 
 ## Updates
 
-Blurb used to be called vrcosc. If you had it then, the app updates as usual, and your [settings](#your-files) stay in the `vrcosc` folder instead of `blurb`.
+Blurb used to be called vrcosc. Version 0.4.1 and older can't install Blurb by themselves. Download it from [Releases](https://github.com/zHappySnake/blurb/releases/latest) and [install it](https://github.com/zHappySnake/blurb#install). Your [settings](#your-files) are kept, in the `vrcosc` folder instead of `blurb`.
 
 The app asks GitHub for the newest release when it starts and then once a day. If there is a newer version, an **Update** button appears at the top. One click downloads it, puts it in place of the version you have, and restarts the app.
 
