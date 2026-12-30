@@ -5,12 +5,14 @@ Reads the song playing in the Spotify Web Player (open.spotify.com) and sends it
 
 ## Install
 
+Get `blurb-spotify-extension` from the [latest release](https://github.com/zHappySnake/vrcosctextthingymabob/releases/latest) and unzip it, or use this folder of the repository.
+
 1. Open `chrome://extensions` and turn on **Developer mode**.
-2. Click **Load unpacked** and pick this `spotify-extension` folder.
+2. Click **Load unpacked** and pick the `spotify-extension` folder.
 3. Start the Blurb app, then open (or reload) open.spotify.com and play something.
 4. Click the extension's icon. It shows the song, **Connected to Blurb** and **Song playing**.
 
-After editing the extension, click the reload icon on its card in `chrome://extensions`, then reload the Spotify tab.
+To update the extension, replace the folder with the one from the new release. After that, or after editing it, click the reload icon on its card in `chrome://extensions`, then reload the Spotify tab.
 
 ## How it works
 

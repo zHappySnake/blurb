@@ -2,19 +2,21 @@
 
 A custom extension adds its own `{{Variables}}` to Blurb. It's a folder with two files: `extension.json` says what it is, and `main.lua` gets the values. It's written in [Lua](https://www.lua.org/manual/5.4/) and needs nothing else installed.
 
-## Start
+## Get started
 
 1. In Blurb, click **Settings → Live info → Create extension**. This adds a small working extension and opens its folder.
 2. Change the two files.
-3. Click **Reload**, and switch your extension on.
+3. Click **Reload extensions**, and switch your extension on.
 
-If something is wrong, the extension's page under **Settings → Live info** says what and in which line. To share an extension, zip its folder. To install one, unzip it into the extensions folder:
+If there's a mistake, the extension's page under **Settings → Live info** says what and in which line. To share an extension, zip its folder. To install one, unzip it into the extensions folder:
 
 | System | Folder |
 |---|---|
 | Windows | `%APPDATA%\blurb\extensions` |
 | Linux | `~/.config/blurb/extensions` |
 | macOS | `~/Library/Application Support/blurb/extensions` |
+
+**Open folder** on the same page opens it. If you used the app when it was called vrcosc, the folder is in `vrcosc` instead of `blurb`.
 
 There are two [examples](../examples/extensions): [dice](../examples/extensions/dice) and [github-stars](../examples/extensions/github-stars), which uses the web.
 
@@ -40,7 +42,7 @@ There are two [examples](../examples/extensions): [dice](../examples/extensions/
 | Field | What it's for |
 |---|---|
 | `name` | Shown in the app |
-| `variables` | What it adds. `name` is what goes between `{{` and `}}`: letters and digits only, and not used by anything else. `label` and `description` are shown in **Add live info** |
+| `variables` | What it adds. `name` is what goes between `{{` and `}}`: letters and digits only, and not used by anything else. `label` and `description` are shown in the **Insert** list |
 | `about`, `author`, `version` | Optional, shown on the extension's page |
 | `hosts` | The websites it may connect to, without `https://`. Each one has to be listed in full, so `example.com` doesn't include `api.example.com`. People see this list before turning it on |
 | `every` | Seconds between updates, from 1. The default is 5 |

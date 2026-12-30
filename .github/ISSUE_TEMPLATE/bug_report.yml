@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Nothing shows up in VRChat?** Click **Not showing up?** in the app while sending, and see the [common questions](https://github.com/zHappySnake/vrcosctextthingymabob#common-questions) first.
+        **Nothing shows up in VRChat?** Click **Check connection** in the app while sending, and see the [common questions](https://github.com/zHappySnake/vrcosctextthingymabob#common-questions) first.
   - type: textarea
     id: problem
     attributes:

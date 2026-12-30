@@ -1,16 +1,21 @@
-# Blurb: VRChat chatbox timeline
+# Blurb guide
 
-A small native app (Rust + egui) that drives the VRChat chatbox over OSC from a looping timeline.
+Blurb shows messages in the VRChat chatbox, one after another or at exact times. To install it, see the [install steps](https://github.com/zHappySnake/vrcosctextthingymabob#install).
 
-## Run
+**Contents**
 
-```sh
-cargo run --release
-```
-
-Turn on OSC in VRChat (Action Menu → Options → OSC → Enabled). The app sends to `127.0.0.1:9000` by default; you can change this under **Settings → VRChat**.
+- [Using it](#using-it): writing messages, [keys](#keys), [Timing](#timing), [your files](#your-files)
+- [Extensions](#extensions): the sources of live info
+- [Updates](#updates)
+- [How sending works](#how-sending-works)
+- [Variables](#variables): all live info by name
+- [Optional text](#optional-text): hiding lines that are empty, or on a condition
+- Setting up: [heart rate](#heart-rate), [SlimeVR trackers](#slimevr-trackers), [headset battery](#headset-battery), [YTMDesktop](#ytmdesktop)
+- [Local API](#local-api)
 
 ## Using it
+
+First, turn on OSC in VRChat: open the Action Menu, then **Options → OSC → Enabled**.
 
 The bubble in the middle is the message, as it looks in VRChat. Click it and type. **Enter** starts a new line. Below it are your messages, which play one after another and then again from the start.
 
@@ -23,7 +28,11 @@ The bubble in the middle is the message, as it looks in VRChat. Click it and typ
 - **⋯** below the bubble duplicates, moves or deletes the message.
 - Drag a message at the bottom to move it. An empty message is a pause.
 - The part VRChat would cut off is crossed out.
+- Stopping or closing Blurb clears the bubble in VRChat.
+- **Settings → Help** has the light and dark theme.
 - VRChat's chatbox font doesn't have every emoji, so some may show as boxes in game.
+
+### Keys
 
 | Key | Does |
 |---|---|
@@ -38,13 +47,11 @@ The bubble in the middle is the message, as it looks in VRChat. Click it and typ
 | **Ctrl+Z**, **Ctrl+Shift+Z** | Undo, redo |
 | **Home** | Go to the first message |
 
-The keys for selecting and moving work once a message at the bottom has the keyboard: press **Esc** in the text, or click the message.
-
-Stopping or quitting clears the bubble in VRChat. **Settings → Help** has the light and dark theme.
+The arrow keys and **Enter** work while a message at the bottom has a dark or light outline around it. Press **Esc** in the text to get there. On macOS, use **Cmd** instead of **Ctrl**, and **Option** instead of **Alt**.
 
 ### Timing
 
-For messages that overlap and exact times, switch from **Order** to **Timing** at the bottom. A project that already has overlapping messages opens there by itself.
+For messages that overlap and exact times, switch from **Order** to **Timing** at the bottom.
 
 - **Click** empty space to add a message. **Drag** a message to move it, or drag its **edges** to change how long it shows.
 - Messages sit on **layers**. Higher ones cover the ones below, which are shaded where they're hidden. Drag a message onto the row at the top for a new layer. When the layers don't all fit, **scroll** to see the rest. A message with nothing to say, for example because all its [optional text](#optional-text) is hidden, covers nothing.
@@ -52,20 +59,30 @@ For messages that overlap and exact times, switch from **Order** to **Timing** a
 - **Ctrl+scroll** zooms, **scroll** pans while zoomed in (**Shift+scroll** when there are more layers than fit), and **Show all** zooms back out. Hold **Shift** while dragging to turn off 0.25 s snapping.
 - **Messages → Remove pauses and overlaps** puts everything back in a simple order.
 
-The project autosaves to `~/.config/blurb/project.json`.
+### Your files
+
+Blurb saves messages and settings by itself, in `project.json`:
+
+| System | Folder |
+|---|---|
+| Windows | `%APPDATA%\blurb` |
+| Linux | `~/.config/blurb` |
+| macOS | `~/Library/Application Support/blurb` |
+
+If you used the app when it was called vrcosc, the folder is still called `vrcosc`. To move your messages to another computer, copy the folder.
 
 ## Extensions
 
-Everything live comes from a source: **Time**, **Weather**, **Music**, **Heart rate**, **Trackers**, **Headset** and **Computer** are built in. **Settings → Live info** turns them on and off. Click one to set it up and see its current values.
+Live info comes from sources. **Time**, **Weather**, **Music**, **Heart rate**, **Trackers**, **Headset** and **Computer** are built in, and extensions add more. **Settings → Live info** turns sources on and off. Click one to set it up and see its current values.
 
 - One that's off does nothing in the background, and its live info stays empty in your messages. Blurb says so below the bubble, and **Turn on** brings it back.
 - **Insert** finds live info from all the built-in ones, and picking something from one turns it on.
-- **Extensions** add more. Put the extension's folder into the extensions folder (**Open folder**), click **Reload extensions** and switch it on. They're off until you do. Click one to see which websites it connects to and its log.
+- To add an extension, put its folder into the extensions folder (**Open folder**), click **Reload extensions** and switch it on. Click the extension to see which websites it connects to and its log.
 - To write your own, see [Making extensions](https://github.com/zHappySnake/vrcosctextthingymabob/blob/master/docs/extensions.md).
 
 ## Updates
 
-Blurb used to be called vrcosc. If you had it then, the app updates as usual, and your settings stay in the `vrcosc` folder instead of `blurb`.
+Blurb used to be called vrcosc. If you had it then, the app updates as usual, and your [settings](#your-files) stay in the `vrcosc` folder instead of `blurb`.
 
 The app asks GitHub for the newest release when it starts and then once a day. If there is a newer version, an **Update** button appears at the top. One click downloads it, puts it in place of the version you have, and restarts the app.
 
@@ -79,7 +96,7 @@ The app asks GitHub for the newest release when it starts and then once a day. I
 
 ## How sending works
 
-- `/chatbox/input <text> True <notify>` goes out whenever the visible text changes. Messages are throttled to one every *Wait between updates* (default 1.5 s) because VRChat rate-limits the chatbox, so clips can't be shorter than 1.5 s.
+- `/chatbox/input <text> True <notify>` goes out whenever the visible text changes. Messages are throttled to one every *Wait between updates* (default 1.5 s) because VRChat rate-limits the chatbox, so a message shows for at least 1.5 s.
 - The current text is re-sent at the *Repeat text every* interval (default 10 s) so the bubble doesn't fade.
 - Text is cut to VRChat's limits of 144 characters and 9 lines, after variables are filled in.
 - Sending runs on a background thread, so it keeps working while the window is minimized.
@@ -106,7 +123,7 @@ You don't need these names in the app, where each one has a readable name. They'
 | `{{RAMUsed}}`, `{{RAMFree}}`, `{{RAMTotal}}`, `{{RAMPercent}}` | `12.3`, `19.0`, `31.3`, `39` | GB, except `Percent` |
 | `{{SwapUsed}}`, `{{SwapTotal}}`, `{{SwapPercent}}` | `0.5`, `8.0`, `6` | GB, except `Percent` |
 | `{{GPU}}`, `{{GPUName}}` | `87`, `NVIDIA GeForce RTX 3060 Ti` | Usage in % |
-| `{{CurrentSong}}` | `Rick Astley – Never Gonna Give You Up` | Needs the [Spotify extension](../spotify-extension/README.md) or [YTMDesktop](#ytmdesktop). Song variables are empty when nothing plays |
+| `{{CurrentSong}}` | `Rick Astley – Never Gonna Give You Up` | Needs the [Spotify extension](https://github.com/zHappySnake/vrcosctextthingymabob/blob/master/spotify-extension/README.md) or [YTMDesktop](#ytmdesktop). Song variables are empty when nothing plays |
 | `{{Song}}`, `{{Artist}}`, `{{Album}}` | | |
 | `{{SongElapsed}}`, `{{SongLength}}`, `{{SongRemaining}}` | `1:23`, `3:45`, `2:22` | |
 | `{{SongProgress}}`, `{{SongBar}}`, `{{SongStatus}}` | `37`, `━━━●──────`, `▶` | `{{SongBar\|20}}` for a longer bar (2 to 40). Change the symbols, also to emoji, under **Settings → Live info → Music** |
@@ -119,7 +136,7 @@ Numbers have no units, to save chatbox characters. Write them yourself, for exam
 - With more than one GPU, the GPU stats use the one with the most VRAM. NVIDIA needs the proprietary driver (NVML); AMD works out of the box.
 - A stat your system doesn't report, like a missing temperature sensor, shows `N/A`.
 
-To add a variable, add a `VarInfo` entry with its source to `VARIABLES` in `src/template.rs` and a match arm in `lookup`, `song_var` or `live_stat`. An unknown variable is sent as written.
+An unknown variable is sent as written.
 
 ## Optional text
 
@@ -148,8 +165,6 @@ This is saved with `[[` and `]]` around the part. That also works for several pi
 
 The app uses the standard Bluetooth Heart Rate service (`0x180D`), so chest straps and other broadcaster apps work too. It connects to the first sensor it finds. Without a reading for 30 seconds the variable shows `N/A`.
 
-Building on Linux needs the D-Bus development files (`dbus` on Arch, `libdbus-1-dev` on Debian/Ubuntu).
-
 ## SlimeVR trackers
 
 Start SlimeVR Server on this computer; the app finds it by itself. For example, `🔋 {{TrackerBattery}}% · {{TrackersActive}}/{{TrackersTotal}} trackers` shows `🔋 78% · 5/6 trackers`.
@@ -177,7 +192,7 @@ Song variables also work with [YTMDesktop](https://ytmdesktop.app), the YouTube 
 2. Under **Settings → Live info → Music**, turn it on and click **Connect YTMDesktop**.
 3. YTMDesktop asks whether to allow it. Check that both show the same code, and allow it within 30 seconds.
 
-You only do this once; after that it connects by itself. The access token is stored in `~/.config/blurb/ytmdesktop-token`. **Disconnect YTMDesktop** deletes it; to revoke it as well, remove Blurb from **Authorized companions** in YTMDesktop.
+You only do this once; after that it connects by itself. The access token is stored as `ytmdesktop-token` in the [folder with your files](#your-files). **Disconnect YTMDesktop** deletes it; to revoke it as well, remove Blurb from **Authorized companions** in YTMDesktop.
 
 **Settings → Live info → Music** also sets where the song comes from: only Spotify, only YTMDesktop, or whichever is playing. With the last one, Spotify is shown if both are.
 
@@ -193,43 +208,3 @@ The app listens on `127.0.0.1:9123` for the browser extension. It only accepts r
 | `GET /v1/status` | Health check |
 
 A song the extension stops updating is dropped after 90 seconds. **Settings → Live info → Music** shows the current song.
-
-## Layout
-
-| File | Purpose |
-|---|---|
-| `src/osc.rs` | OSC message encoder and UDP sender (no dependencies) |
-| `src/model.rs` | Project, clips, settings, playback clock |
-| `src/engine.rs` | Background OSC send loop |
-| `src/extensions.rs` | Which extensions are on, and finding and running custom ones |
-| `src/script.rs` | Lua sandbox for custom extensions |
-| `src/condition.rs` | Conditions that hide a part of a message |
-| `src/pieces.rs` | A message as lines of text and live info |
-| `src/template.rs` | `{{Variable}}` and `[[optional]]` rendering, chatbox limits |
-| `src/api.rs` | Local HTTP API for the browser extension |
-| `src/emoji.rs` | Emoji groups and search |
-| `src/heart.rs` | Bluetooth LE heart rate receiver |
-| `src/slimevr.rs` | SlimeVR Server client for tracker count and battery |
-| `src/headset.rs` | Headset battery and charging from SteamVR, WiVRn or Monado |
-| `src/ytmdesktop.rs` | YTMDesktop companion server client |
-| `src/music.rs` | Picks the current song from Spotify and YTMDesktop |
-| `src/name.rs` | The app's name, and showing it in installs from before the rename |
-| `src/update.rs` | Checks GitHub for a newer version |
-| `src/whats_new.rs` | What changed in each version, shown after an update |
-| `src/install.rs` | Downloads a release and replaces the app with it |
-| `src/wayland_icon.rs` | Window icon on Wayland |
-| `src/weather.rs` | Open-Meteo weather fetcher and cache |
-| `src/sysstats.rs` | Background CPU / RAM / GPU sampler |
-| `src/timeline.rs` | Timeline widget |
-| `src/strip.rs` | Messages in order, as cards |
-| `src/bubble.rs` | The message as a bubble that can be edited |
-| `src/stage.rs` | The middle of the window: the bubble, its buttons and notes |
-| `src/popup.rs` | Everything that opens from a button |
-| `src/insert.rs` | The Insert list |
-| `src/live.rs` | State, settings and values of each live info source |
-| `src/settings.rs` | Settings pages and the bar at the top |
-| `src/widgets.rs` | Buttons, fields, switches and other controls |
-| `src/theme.rs` | Colours, fonts and style |
-| `build.rs` | Icon of the Windows program |
-| `src/app.rs` | Main window layout, shortcuts, undo, autosave |
-| `fonts/` | Commissioner for the interface and Noto Sans for messages, cut down to Latin, Greek and Cyrillic (SIL Open Font License) |
