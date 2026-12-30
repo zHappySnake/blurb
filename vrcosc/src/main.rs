@@ -29,6 +29,8 @@ mod template;
 mod theme;
 mod timeline;
 mod update;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod wayland_icon;
 mod weather;
 mod whats_new;
 mod widgets;
@@ -86,6 +88,10 @@ fn main() -> eframe::Result {
     };
     let result = eframe::run_native(name::NAME, options, Box::new(|cc| {
         theme::install(&cc.egui_ctx);
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if let Some(Err(e)) = cc.winit_window().map(|w| wayland_icon::set(w)) {
+            eprintln!("can't set the window icon: {e}");
+        }
         Ok(Box::new(app::App::new(shared)))
     }));
     update::restart_if_installed();

@@ -217,6 +217,7 @@ A song the extension stops updating is dropped after 90 seconds. **Settings → 
 | `src/update.rs` | Checks GitHub for a newer version |
 | `src/whats_new.rs` | What changed in each version, shown after an update |
 | `src/install.rs` | Downloads a release and replaces the app with it |
+| `src/wayland_icon.rs` | Window icon on Wayland |
 | `src/weather.rs` | Open-Meteo weather fetcher and cache |
 | `src/sysstats.rs` | Background CPU / RAM / GPU sampler |
 | `src/timeline.rs` | Timeline widget |

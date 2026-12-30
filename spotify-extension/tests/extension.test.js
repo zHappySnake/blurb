@@ -12,7 +12,11 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 test("manifest only points at files that exist", () => {
   const m = JSON.parse(read("manifest.json"));
-  const files = [m.background.service_worker, m.action.default_popup, ...m.content_scripts.flatMap((c) => c.js)];
+  const scripts = m.content_scripts.flatMap((c) => c.js);
+  const icons = [...Object.values(m.icons), ...Object.values(m.action.default_icon)];
+  const files = [m.background.service_worker, m.action.default_popup, ...scripts, ...icons];
+  files.push(...[...read("popup.html").matchAll(/(?:src|link rel="stylesheet" href)="([^"]+)"/g)].map((x) => x[1]));
+  files.push(...[...read("popup.css").matchAll(/url\(([^)]+)\)/g)].map((x) => x[1]));
   for (const f of files) assert.ok(fs.existsSync(path.join(ROOT, f)), f);
 });
 
@@ -178,4 +182,62 @@ test("reports when the app isn't reachable", async () => {
   await settle();
   assert.equal(session.ok, false);
   assert.equal(session.error, "Failed to fetch");
+});
+
+// --- popup.js ---
+
+/** Run popup.js once and return its elements by id. */
+async function runPopup({ session = {}, local = {}, version = "1.2.3" } = {}) {
+  const elements = {};
+  const make = () => {
+    const parts = {};
+    return {
+      dataset: {},
+      style: {},
+      setAttribute() {},
+      addEventListener() {},
+      querySelector: (sel) => (parts[sel] ??= make()),
+    };
+  };
+  const area = (data) => ({ get: async () => data, set: async () => {} });
+  vm.runInNewContext(read("popup.js"), {
+    document: { getElementById: (name) => (elements[name] ??= make()) },
+    chrome: { storage: { session: area(session), local: area(local), onChanged: { addListener() {} } } },
+    fetch: async () => {
+      if (!version) throw new Error("refused");
+      return { json: async () => ({ version }) };
+    },
+    setInterval: () => 1,
+  });
+  for (let i = 0; i < 5; i++) await settle();
+  const status = (name) => [elements[name].dataset.state, elements[name].querySelector("strong").textContent];
+  return { elements, app: status("app"), tab: status("tab") };
+}
+
+const SONG = { title: "Title", artists: ["A", "B"], position_ms: 30000, duration_ms: 120000, playing: true };
+
+test("popup shows the song", async () => {
+  const { elements, app, tab } = await runPopup({ session: { spotifyTabId: 1, song: SONG, updatedAt: Date.now() } });
+  assert.deepEqual([app, tab], [["ok", "Connected to Blurb"], ["ok", "Song playing"]]);
+  assert.equal(elements.songArtist.textContent, "A, B");
+  assert.deepEqual([elements.songNow.textContent, elements.songEnd.textContent], ["0:30", "2:00"]);
+  assert.equal(elements.songBar.style.width, "25%");
+  assert.ok(!elements.song.hidden && elements.noSong.hidden && elements.open.hidden);
+});
+
+test("popup says what's wrong", async () => {
+  const closed = await runPopup({ version: null });
+  assert.deepEqual([closed.app, closed.tab], [["problem", "Blurb isn’t running"], ["todo", "No Spotify tab"]]);
+  assert.ok(!closed.elements.open.hidden);
+
+  const old = { spotifyTabId: 1, song: SONG, updatedAt: Date.now() - 60000 };
+  assert.deepEqual((await runPopup({ session: old })).tab, ["problem", "No update from the Spotify tab"]);
+  // A paused song is only reported now and then.
+  assert.deepEqual((await runPopup({ session: { ...old, song: { ...SONG, playing: false } } })).tab, ["ok", "Song paused"]);
+
+  const failed = { ...old, error: "HTTP 500" };
+  assert.deepEqual((await runPopup({ session: failed })).app, ["problem", "Can’t send the song"]);
+  const off = await runPopup({ session: failed, local: { enabled: false } });
+  assert.deepEqual(off.app, ["ok", "Connected to Blurb"]);
+  assert.ok(off.elements.song.hidden);
 });

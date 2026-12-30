@@ -70,6 +70,10 @@ mod platform {
         if !has_icon {
             std::fs::create_dir_all(icons)?;
             std::fs::write(icons.join("vrcosc.png"), include_bytes!("../../packaging/icons/png/linux/icon-256.png"))?;
+            // Desktops with a cache of the icons only look for new ones if this folder is newer than it.
+            if let Some(theme) = icons.ancestors().find(|d| d.ends_with("hicolor")) {
+                std::fs::File::open(theme)?.set_modified(std::time::SystemTime::now())?;
+            }
             let after = lines.iter().position(|&l| l == ours).map_or(lines.len(), |i| i + 1);
             lines.insert(after, "Icon=vrcosc");
         }
@@ -179,7 +183,7 @@ mod tests {
     #[test]
     fn renames_the_menu_entry() {
         let dir = temp("entry");
-        let (icons, entry, exe) = (dir.join("icons"), dir.join("vrcosc.desktop"), Path::new("/home/me/.local/bin/vrcosc"));
+        let (icons, entry, exe) = (dir.join("icons/hicolor/256x256/apps"), dir.join("vrcosc.desktop"), Path::new("/home/me/.local/bin/vrcosc"));
         platform::update_entry(&entry, &icons, exe).unwrap();
         assert!(!entry.exists());
 

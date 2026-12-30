@@ -28,6 +28,8 @@ chmod 755 "$bin/.$name.new"
 mv -f "$bin/.$name.new" "$bin/$name"
 
 cp "$here/blurb.png" "$icons/$name.png"
+# Desktops with a cache of the icons only look for new ones if this folder is newer than it.
+touch "$icons/../.."
 
 cat > "$apps/$name.desktop" <<END
 [Desktop Entry]

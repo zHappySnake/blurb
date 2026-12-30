@@ -26,6 +26,9 @@ ureq = { version = "3.5.2", features = ["json"] }
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 flate2 = "1.1.11"
 tar = { version = "0.4.47", default-features = false }
+wayland-client = { version = "0.31.15", features = ["system"] }
+wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
+winit = { version = "0.30.13", default-features = false, features = ["wayland"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
