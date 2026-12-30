@@ -28,7 +28,7 @@ body:
     attributes:
       label: Blurb version
       description: Shown under **Settings → Updates**.
-      placeholder: 0.4.1
+      placeholder: 0.5.0
     validations:
       required: true
   - type: dropdown
