@@ -27,8 +27,9 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "Blurb installer"
 VIAddVersionKey "LegalCopyright" ""
 
-!define MUI_ICON "${__FILEDIR__}/../icons/blurb.ico"
-!define MUI_UNICON "${__FILEDIR__}/../icons/blurb.ico"
+; Paths start at the folder of this script.
+!define MUI_ICON "../icons/blurb.ico"
+!define MUI_UNICON "../icons/blurb.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\$Program"
 !define MUI_FINISHPAGE_SHOWREADME ""
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "Add a desktop shortcut"
