@@ -8,8 +8,8 @@ use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// Newest release that isn't a draft or a pre-release.
-const LATEST: &str = "https://api.github.com/repos/zHappySnake/vrcosctextthingymabob/releases/latest";
-pub const RELEASES_PAGE: &str = "https://github.com/zHappySnake/vrcosctextthingymabob/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/zHappySnake/blurb/releases/latest";
+pub const RELEASES_PAGE: &str = "https://github.com/zHappySnake/blurb/releases/latest";
 
 const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const RETRY_AFTER_ERROR: Duration = Duration::from_secs(60 * 60);

@@ -10,7 +10,7 @@ use crate::widgets::{self, Button, Field, button, form_row, link, note, small_mu
 use crate::{api, headset, heart, music, slimevr, weather, ytmdesktop};
 use eframe::egui::{Align2, FontId, Pos2, Sense, Stroke, Ui, Vec2, WidgetInfo, Role};
 
-const SPOTIFY_GUIDE: &str = "https://github.com/zHappySnake/vrcosctextthingymabob#show-your-spotify-song";
+const SPOTIFY_GUIDE: &str = "https://github.com/zHappySnake/blurb#show-your-spotify-song";
 
 /// Longest text for one symbol. Some emoji are ten characters.
 const SYMBOL_MAX: usize = 12;

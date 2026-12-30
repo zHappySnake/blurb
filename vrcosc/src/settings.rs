@@ -14,8 +14,8 @@ use eframe::egui::{
 };
 use std::time::Duration;
 
-const EXTENSION_GUIDE: &str = "https://github.com/zHappySnake/vrcosctextthingymabob/blob/master/docs/extensions.md";
-const GUIDE: &str = "https://github.com/zHappySnake/vrcosctextthingymabob#readme";
+const EXTENSION_GUIDE: &str = "https://github.com/zHappySnake/blurb/blob/master/docs/extensions.md";
+const GUIDE: &str = "https://github.com/zHappySnake/blurb#readme";
 const HELLO: &str = "Hello from Blurb";
 const WIDTH: f32 = 560.0;
 const NAVIGATION: f32 = 160.0;

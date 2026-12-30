@@ -1,6 +1,6 @@
 # Blurb guide
 
-Blurb shows messages in the VRChat chatbox, one after another or at exact times. To install it, see the [install steps](https://github.com/zHappySnake/vrcosctextthingymabob#install).
+Blurb shows messages in the VRChat chatbox, one after another or at exact times. To install it, see the [install steps](https://github.com/zHappySnake/blurb#install).
 
 **Contents**
 
@@ -78,7 +78,7 @@ Live info comes from sources. **Time**, **Weather**, **Music**, **Heart rate**, 
 - One that's off does nothing in the background, and its live info stays empty in your messages. Blurb says so below the bubble, and **Turn on** brings it back.
 - **Insert** finds live info from all the built-in ones, and picking something from one turns it on.
 - To add an extension, put its folder into the extensions folder (**Open folder**), click **Reload extensions** and switch it on. Click the extension to see which websites it connects to and its log.
-- To write your own, see [Making extensions](https://github.com/zHappySnake/vrcosctextthingymabob/blob/master/docs/extensions.md).
+- To write your own, see [Making extensions](https://github.com/zHappySnake/blurb/blob/master/docs/extensions.md).
 
 ## Updates
 
@@ -90,7 +90,7 @@ The app asks GitHub for the newest release when it starts and then once a day. I
 - The app needs permission to replace its own file. If it's in a system folder, download the new version yourself.
 - After an update, **What’s new** at the top opens the list of changes. It's under **Settings → Updates** too.
 - On macOS, the app has to be in Applications or another folder, not opened from the `.dmg`.
-- The Chrome extension isn't updated with it. Get that from the [releases page](https://github.com/zHappySnake/vrcosctextthingymabob/releases).
+- The Chrome extension isn't updated with it. Get that from the [releases page](https://github.com/zHappySnake/blurb/releases).
 
 **Settings → Updates** shows your version, checks right away, and turns the automatic check off.
 
@@ -123,7 +123,7 @@ You don't need these names in the app, where each one has a readable name. They'
 | `{{RAMUsed}}`, `{{RAMFree}}`, `{{RAMTotal}}`, `{{RAMPercent}}` | `12.3`, `19.0`, `31.3`, `39` | GB, except `Percent` |
 | `{{SwapUsed}}`, `{{SwapTotal}}`, `{{SwapPercent}}` | `0.5`, `8.0`, `6` | GB, except `Percent` |
 | `{{GPU}}`, `{{GPUName}}` | `87`, `NVIDIA GeForce RTX 3060 Ti` | Usage in % |
-| `{{CurrentSong}}` | `Rick Astley – Never Gonna Give You Up` | Needs the [Spotify extension](https://github.com/zHappySnake/vrcosctextthingymabob/blob/master/spotify-extension/README.md) or [YTMDesktop](#ytmdesktop). Song variables are empty when nothing plays |
+| `{{CurrentSong}}` | `Rick Astley – Never Gonna Give You Up` | Needs the [Spotify extension](https://github.com/zHappySnake/blurb/blob/master/spotify-extension/README.md) or [YTMDesktop](#ytmdesktop). Song variables are empty when nothing plays |
 | `{{Song}}`, `{{Artist}}`, `{{Album}}` | | |
 | `{{SongElapsed}}`, `{{SongLength}}`, `{{SongRemaining}}` | `1:23`, `3:45`, `2:22` | |
 | `{{SongProgress}}`, `{{SongBar}}`, `{{SongStatus}}` | `37`, `━━━●──────`, `▶` | `{{SongBar\|20}}` for a longer bar (2 to 40). Change the symbols, also to emoji, under **Settings → Live info → Music** |

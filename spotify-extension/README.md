@@ -5,7 +5,7 @@ Reads the song playing in the Spotify Web Player (open.spotify.com) and sends it
 
 ## Install
 
-Get `blurb-spotify-extension` from the [latest release](https://github.com/zHappySnake/vrcosctextthingymabob/releases/latest) and unzip it, or use this folder of the repository.
+Get `blurb-spotify-extension` from the [latest release](https://github.com/zHappySnake/blurb/releases/latest) and unzip it, or use this folder of the repository.
 
 1. Open `chrome://extensions` and turn on **Developer mode**.
 2. Click **Load unpacked** and pick the `spotify-extension` folder.

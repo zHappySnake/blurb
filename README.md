@@ -7,7 +7,7 @@
 
 Blurb is a free app that shows messages in your VRChat chatbox: your own text, the song you're listening to, the time and more. Write a few messages, click **Start sending**, and they take turns above your head.
 
-**[Download for Windows, Linux and macOS](https://github.com/zHappySnake/vrcosctextthingymabob/releases/latest)** · [Install](#install) · [Get started](#get-started) · [Common questions](#common-questions) · [Full guide](vrcosc/README.md)
+**[Download for Windows, Linux and macOS](https://github.com/zHappySnake/blurb/releases/latest)** · [Install](#install) · [Get started](#get-started) · [Common questions](#common-questions) · [Full guide](vrcosc/README.md)
 
 ![Blurb playing three messages in turn: a greeting, the current song with a progress bar, and the time with CPU and memory usage](docs/images/demo.gif)
 
@@ -32,7 +32,7 @@ If you want messages to overlap or start at exact times, switch from **Order** t
 
 ## Install
 
-Get the file for your system from the [latest release](https://github.com/zHappySnake/vrcosctextthingymabob/releases/latest):
+Get the file for your system from the [latest release](https://github.com/zHappySnake/blurb/releases/latest):
 
 | System | File name contains | Then |
 |---|---|---|
@@ -60,7 +60,7 @@ The [full guide](vrcosc/README.md) has the keyboard shortcuts, all the live info
 
 This works with the Spotify **web player** in Chrome or another Chromium browser, not with the Spotify desktop app.
 
-1. Download `blurb-spotify-extension` from the [latest release](https://github.com/zHappySnake/vrcosctextthingymabob/releases/latest) and unzip it.
+1. Download `blurb-spotify-extension` from the [latest release](https://github.com/zHappySnake/blurb/releases/latest) and unzip it.
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and pick the unzipped folder.
 3. With Blurb running, open or reload [open.spotify.com](https://open.spotify.com) and play something.
 
@@ -90,7 +90,7 @@ Music, heart rate, trackers, headset and computer stats are read on your compute
 
 ## Help and contributing
 
-[Report a bug or suggest something](https://github.com/zHappySnake/vrcosctextthingymabob/issues/new/choose). To build Blurb or change it, see [CONTRIBUTING.md](CONTRIBUTING.md). To add your own live info, see [Making extensions](docs/extensions.md).
+[Report a bug or suggest something](https://github.com/zHappySnake/blurb/issues/new/choose). To build Blurb or change it, see [CONTRIBUTING.md](CONTRIBUTING.md). To add your own live info, see [Making extensions](docs/extensions.md).
 
 The code in this repository was mostly written by AI, but has been verified by a human.
 
