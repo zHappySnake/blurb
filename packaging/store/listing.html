@@ -1,0 +1,129 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Blurb listing images</title>
+<!-- render.sh opens this page once per image, as listing.html#name, in a window of the size of the image. -->
+<style>
+@font-face{font-family:Commissioner;src:url(../../vrcosc/fonts/Commissioner-Regular.ttf)}
+@font-face{font-family:Commissioner;font-weight:600;src:url(../../vrcosc/fonts/Commissioner-SemiBold.ttf)}
+@font-face{font-family:Chat;src:url(../../vrcosc/fonts/NotoSans-Regular.ttf)}
+:root{--pink:#ff5c8d;--ink:#1e191c;--blush:#f9e0e8;--pale:#fceff3;--bubble:#3b2d33;--dark:#2a2024}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden}
+body{font:400 2.1vw/1.35 Commissioner;color:var(--ink);background:var(--pink)}
+section{display:none;height:100vh;position:relative}
+section.on{display:flex}
+h1{font-size:4.6vw;font-weight:600;line-height:1.08;letter-spacing:-.015em;text-wrap:balance}
+p{text-wrap:balance}
+.chat{font-family:Chat,"Noto Color Emoji";white-space:nowrap}
+
+/* Cover: the icon, with its two messages filled in */
+#cover{align-items:center;justify-content:center;gap:6vw}
+.mark{position:relative;height:var(--h);width:calc(var(--h)*38/44);flex:none;--h:80vh}
+.mark svg{position:absolute;inset:0;width:100%;height:100%}
+.mark .chat{position:absolute;left:calc(var(--h)*3.2/44);line-height:1.2}
+.mark .a{top:0;height:calc(var(--h)*18/44);color:#fff;display:flex;align-items:center;font-size:calc(var(--h)*4.5/44)}
+.mark .b{left:calc(var(--h)*7.8/44);top:calc(var(--h)*28/44);height:calc(var(--h)*10/44);display:flex;align-items:center;font-size:calc(var(--h)*3.9/44)}
+#cover .say{width:38vw}
+#cover .say img{display:block;width:100%}
+#cover .say p{margin-top:3.4vh;font-size:2.75vw;line-height:1.25}
+
+/* A heading beside a picture, or above it in square images */
+.side{align-items:center;gap:3vw;padding:0 4vw}
+.side .text{width:25vw;flex:none}
+.side .text p{margin-top:1.8vw;font-size:1.9vw}
+.shot{flex:1;min-width:0}
+.shot img{display:block;width:100%;border-radius:1.1vw}
+#info{background:var(--blush)}
+#timing{background:var(--dark);color:var(--pale)}
+.bubbles{flex:1;display:flex;flex-direction:column;align-items:center;gap:2.2vh;font-size:2.35vw}
+.bubbles .chat{background:var(--bubble);color:#f6edf0;border-radius:1vw;padding:.7em 1em;line-height:1.4;text-align:center}
+.bubbles div.row{display:flex;gap:2.2vh}
+
+/* One window, half light and half dark */
+#themes{background:linear-gradient(90deg,var(--blush) 50%,#120d0f 50%);flex-direction:column;align-items:center;justify-content:space-between;padding-top:6.5vh}
+#themes h1{display:flex;width:100%;text-align:center}
+#themes h1 span{width:50%}
+#themes h1 span+span{color:var(--pale)}
+.half{position:relative;width:72vw;margin-bottom:6.5vh;aspect-ratio:1800/1040;border-radius:1.1vw;overflow:hidden;box-shadow:0 0 0 .1vw #66515a}
+.half img{position:absolute;inset:0;width:100%}
+.half img+img{clip-path:inset(0 0 0 50%)}
+
+#start{flex-direction:column;justify-content:center;padding:0 8vw}
+ol{list-style:none;padding:0;margin-top:7vh}
+li{display:flex;align-items:center;gap:2.6vw;font-size:3vw;border-top:.18vw solid var(--ink);padding:3.4vh 0;line-height:1.25}
+li>b{font-size:5vw;line-height:1;width:5vw;font-weight:600}
+li>b{flex:none}li span{text-wrap:balance}li span b{font-weight:600;white-space:nowrap}
+#start>p{border-top:.18vw solid var(--ink);padding-top:3.4vh;font-size:2.2vw}
+
+@media (max-aspect-ratio:5/4){
+  h1{font-size:7vw}
+  .side{flex-direction:column;justify-content:center;align-items:stretch;gap:5.5vw;padding:0 6vw}
+  .side .text{width:auto}
+  .side .text p{font-size:3.1vw}
+  .shot{flex:none}
+  .bubbles{flex:none;font-size:3.8vw;gap:2vw}.bubbles div.row{gap:2vw}
+  #themes{justify-content:center;gap:5vw;padding:0}
+  .half{width:90vw;margin:0}
+  li{font-size:4.1vw;padding:4vw 0;gap:3vw}li>b{font-size:7vw;width:7vw}
+  #start{padding:0 7vw}#start>p{font-size:3.3vw;padding-top:4vw}
+}
+@media (max-aspect-ratio:11/10){
+  #cover{flex-direction:column;align-items:flex-start;gap:6vh;padding-left:11vw}
+  .mark{--h:62vh}
+  #cover .say{width:78vw;display:flex;align-items:center;gap:4vw}
+  #cover .say img{width:34vw}
+  #cover .say p{margin:0;font-size:3.5vw}
+}
+@media (min-aspect-ratio:11/10) and (max-aspect-ratio:3/2){
+  #cover{gap:5vw}.mark{--h:66vh}#cover .say{width:36vw}#cover .say p{font-size:3.1vw}
+}
+@media (min-aspect-ratio:3/1){
+  #cover{gap:5vw}.mark{--h:82vh}#cover .say{width:auto;display:flex;align-items:center;gap:4vw}
+  #cover .say img{width:25vw}#cover .say p{margin:0;font-size:1.9vw;width:23vw}
+}
+</style>
+
+<section id="cover">
+  <div class="mark">
+    <svg viewBox="0 0 38 44"><path fill="#1E191C" d="M4 0H19A9 9 0 0 1 28 9V9A9 9 0 0 1 19 18H4A4 4 0 0 1 0 14V4A4 4 0 0 1 4 0ZM4 22H27A11 11 0 0 1 38 33V33A11 11 0 0 1 27 44H4A4 4 0 0 1 0 40V26A4 4 0 0 1 4 22ZM6 28V38H27A5 5 0 0 0 32 33V33A5 5 0 0 0 27 28Z"/></svg>
+    <div class="chat a">Hey, come<br>say hi! 👋</div>
+    <div class="chat b">❤️ 72 bpm</div>
+  </div>
+  <div class="say"><img src="../icons/svg/blurb-wordmark-ink.svg"><p>Messages, music and live info in your VRChat chatbox</p></div>
+</section>
+
+<section id="info" class="side">
+  <div class="text"><h1>Show more than text</h1><p>Add your song, the time, the weather, your heart rate, batteries and computer stats to any message.</p></div>
+  <div class="bubbles">
+    <div class="chat">🎵 Rick Astley – Never Gonna Give You Up<br>1:18 ━━━●────── 3:33</div>
+    <div class="row"><div class="chat">❤️ 72 bpm</div><div class="chat">☁️ Overcast, 7°C</div></div>
+    <div class="chat">It’s 20:18 for me<br>CPU 23% · RAM 39%</div>
+    <div class="row"><div class="chat">🔋 78% · 5/6 trackers</div><div class="chat">🥽 64%</div></div>
+  </div>
+</section>
+
+<section id="insert" class="side">
+  <div class="text"><h1>Pick live info from a list</h1><p>Click Insert and choose. The list shows the current values.</p></div>
+  <div class="shot"><img src="screenshots/light-insert.png"></div>
+</section>
+
+<section id="timing" class="side">
+  <div class="text"><h1>Set exact times</h1><p>Messages can overlap in Timing. Higher layers cover the ones below.</p></div>
+  <div class="shot"><img src="screenshots/light-timing.png"></div>
+</section>
+
+<section id="themes">
+  <h1><span>Light theme</span><span>Dark theme</span></h1>
+  <div class="half"><img src="screenshots/light-song.png"><img src="screenshots/dark-song.png"></div>
+</section>
+
+<section id="start">
+  <h1>Get started</h1>
+  <ol>
+    <li><b>1</b><span>In VRChat’s Action Menu, turn on <b>Options → OSC → Enabled</b></span></li>
+    <li><b>2</b><span>Open Blurb and type a message into the bubble</span></li>
+    <li><b>3</b><span>Click <b>Start sending</b></span></li>
+  </ol>
+  <p>Free and open source, for Windows, Linux and macOS</p>
+</section>
+<script>document.querySelector(location.hash).classList.add('on')</script>

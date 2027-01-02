@@ -4,6 +4,7 @@ Blurb shows messages in the VRChat chatbox, one after another or at exact times.
 
 **Contents**
 
+- [Installing and uninstalling](#installing-and-uninstalling)
 - [Using it](#using-it): writing messages, [keys](#keys), [Timing](#timing), [your files](#your-files)
 - [Extensions](#extensions): the sources of live info
 - [Updates](#updates)
@@ -11,7 +12,29 @@ Blurb shows messages in the VRChat chatbox, one after another or at exact times.
 - [Variables](#variables): all live info by name
 - [Optional text](#optional-text): hiding lines that are empty, or on a condition
 - Setting up: [heart rate](#heart-rate), [SlimeVR trackers](#slimevr-trackers), [headset battery](#headset-battery), [YTMDesktop](#ytmdesktop)
+- [What Blurb connects to](#what-blurb-connects-to)
 - [Local API](#local-api)
+- [Licenses](#licenses)
+
+## Installing and uninstalling
+
+The [install steps](https://github.com/zHappySnake/blurb#install) cover most computers. For others, pick the [download](https://github.com/zHappySnake/blurb/releases/latest) by its name:
+
+| System | File name contains | Needs |
+|---|---|---|
+| Windows | `windows-x86_64` for most PCs, `windows-arm64` for ARM, `windows-x86` for 32-bit | |
+| Linux | `linux-x86_64` for most PCs, `linux-arm64` for ARM | glibc 2.35 or newer and `libdbus` |
+| macOS | `macos-universal` for Intel and Apple Silicon | macOS 11 or newer |
+
+Installing on Windows and Linux doesn't need administrator rights.
+
+To uninstall Blurb:
+
+- **Windows:** uninstall it in Windows' settings, like any other app.
+- **Linux:** run `./uninstall.sh` from the download.
+- **macOS:** move the app to the Trash.
+
+On Windows and Linux, uninstalling keeps [your messages and settings](#your-files).
 
 ## Using it
 
@@ -27,10 +50,12 @@ The bubble in the middle is the message, as it looks in VRChat. Click it and typ
 - **Show for** sets how long the message shows, a pause before it and when it starts.
 - **⋯** below the bubble duplicates, moves or deletes the message.
 - Drag a message at the bottom to move it. An empty message is a pause.
-- The part VRChat would cut off is crossed out.
+- VRChat allows 144 characters and 9 lines. Blurb crosses out the part that doesn't fit.
 - Stopping or closing Blurb clears the bubble in VRChat.
 - **Settings → Help** has the light and dark theme.
 - VRChat's chatbox font doesn't have every emoji, so some may show as boxes in game.
+
+![The Insert list open above a message, with live info and its current values](https://raw.githubusercontent.com/zHappySnake/blurb/master/docs/images/live-info.png)
 
 ### Keys
 
@@ -52,6 +77,8 @@ The arrow keys and **Enter** work while a message at the bottom has a dark or li
 ### Timing
 
 For messages that overlap and exact times, switch from **Order** to **Timing** at the bottom.
+
+![Messages on two layers in the Timing view](https://raw.githubusercontent.com/zHappySnake/blurb/master/docs/images/timeline.png)
 
 - **Click** empty space to add a message. **Drag** a message to move it, or drag its **edges** to change how long it shows.
 - Messages sit on **layers**. Higher ones cover the ones below, which are shaded where they're hidden. Drag a message onto the row at the top for a new layer. When the layers don't all fit, **scroll** to see the rest. A message with nothing to say, for example because all its [optional text](#optional-text) is hidden, covers nothing.
@@ -196,6 +223,16 @@ You only do this once; after that it connects by itself. The access token is sto
 
 **Settings → Live info → Music** also sets where the song comes from: only Spotify, only YTMDesktop, or whichever is playing. With the last one, Spotify is shown if both are.
 
+## What Blurb connects to
+
+There's no account, and Blurb doesn't collect usage statistics. Your messages go to VRChat only, at the address under **Settings → VRChat**. Apart from that, Blurb contacts:
+
+- **GitHub**, to look for a new version when it starts and once a day. You can turn that off under **Settings → Updates**.
+- **[Open-Meteo](https://open-meteo.com)**, with the city you enter, for the weather.
+- **Websites listed by a custom extension**, once you turn the extension on. Its page shows the list.
+
+Music, heart rate, trackers, headset and computer stats are read on your computer.
+
 ## Local API
 
 The app listens on `127.0.0.1:9123` for the browser extension. It only accepts requests from browser extensions or local tools, never from web pages.
@@ -208,3 +245,7 @@ The app listens on `127.0.0.1:9123` for the browser extension. It only accepts r
 | `GET /v1/status` | Health check |
 
 A song the extension stops updating is dropped after 90 seconds. **Settings → Live info → Music** shows the current song.
+
+## Licenses
+
+Blurb is free software under the [GNU General Public License, version 3](https://github.com/zHappySnake/blurb/blob/master/LICENSE). The bundled Commissioner and Noto Sans fonts are under the SIL Open Font License ([Commissioner](https://github.com/zHappySnake/blurb/blob/master/vrcosc/fonts/Commissioner-OFL.txt), [Noto Sans](https://github.com/zHappySnake/blurb/blob/master/vrcosc/fonts/NotoSans-OFL.txt)).
