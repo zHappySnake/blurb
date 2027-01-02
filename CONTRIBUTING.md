@@ -5,7 +5,7 @@
 | [`vrcosc/`](vrcosc/README.md) | The desktop app, in Rust with egui. Its README is the guide for users. The [source files](#source-files) are listed below |
 | [`spotify-extension/`](spotify-extension/README.md) | Chrome extension that sends what's playing in the Spotify Web Player to the app |
 | [`examples/extensions/`](examples/extensions) | Example extensions. [Making extensions](docs/extensions.md) explains how they work |
-| `packaging/` | Installers and icons |
+| `packaging/` | Installers, icons, and images for store pages (`store/render.sh` makes them) |
 
 ```
 Spotify Web Player ──(content script)──► extension service worker
